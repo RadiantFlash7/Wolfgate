@@ -66,7 +66,7 @@
     state: ears
 
 - type: entity
-  parent: [BaseHumanOrgan, WFWolfmedOrganLungs] # WOLFGATE(Wolfmed): M4: OD16 parity, Wolfmed lung data (plan 9.2 group A-prime)
+  parent: [BaseHumanOrgan, WGWolfmedOrganLungs] # WOLFGATE(Wolfmed): M4: OD16 parity, Wolfmed lung data (plan 9.2 group A-prime)
   id: OrganGoblinLungs
   name: lungs
   suffix: Goblin
@@ -150,6 +150,7 @@
     - id: Poison
     - id: Narcotic
     - id: Alcohol
+      rateModifier: 0.1 # WOLFGATE(WolfChem): at full rate the stomach cleared ethanol before it could make a goblin drunk
 
 - type: entity
   parent: OrganHumanLiver

@@ -1,0 +1,66 @@
+- type: entity
+  parent: DrinkCanBaseFull
+  id: WGDrinkIrnBruCan
+  components:
+  - type: SolutionContainerManager
+    solutions:
+      drink:
+        maxVol: 30
+        reagents:
+        - ReagentId: WGIrnBru
+          Quantity: 30
+  - type: Sprite
+    sprite: _WG/BritishFood/irn_bru.rsi
+  - type: Item
+    sprite: _WG/BritishFood/irn_bru.rsi
+  - type: Tag
+    tags:
+    - DrinkCan
+    - Recyclable
+
+- type: entity
+  parent: DrinkCanBaseFull
+  id: WGDrinkDandelionBurdockCan
+  components:
+  - type: SolutionContainerManager
+    solutions:
+      drink:
+        maxVol: 30
+        reagents:
+        - ReagentId: WGDandelionBurdock
+          Quantity: 30
+  - type: Sprite
+    sprite: _WG/BritishFood/dandelion_burdock.rsi
+  - type: Item
+    sprite: _WG/BritishFood/dandelion_burdock.rsi
+  - type: Tag
+    tags:
+    - DrinkCan
+    - Recyclable
+
+- type: entity
+  parent: DrinkGlass
+  id: WGDrinkEggnogGlass
+  components:
+  - type: SolutionContainerManager
+    solutions:
+      drink:
+        maxVol: 30
+        reagents:
+        - ReagentId: Eggnog
+          Quantity: 30
+  - type: Icon
+    sprite: _NF/Objects/Consumable/Drinks/eggnog.rsi
+    state: icon
+
+- type: entity
+  parent: DrinkKegPlastic
+  id: WGDrinkKegEggnog
+  components:
+  - type: SolutionContainerManager
+    solutions:
+      drink:
+        maxVol: 300
+        reagents:
+        - ReagentId: Eggnog
+          Quantity: 300

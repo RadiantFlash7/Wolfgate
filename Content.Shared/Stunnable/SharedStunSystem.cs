@@ -24,6 +24,7 @@ using Content.Shared._White.Standing;
 using Content.Shared.Jittering;
 using Content.Shared.Speech.EntitySystems;
 using Robust.Shared.Network; // WOLFGATE(Standing)
+using Robust.Shared.Player; // WOLFGATE(Performance)
 
 namespace Content.Shared.Stunnable;
 
@@ -59,13 +60,13 @@ public abstract partial class SharedStunSystem : EntitySystem
         SubscribeLocalEvent<SlowedDownComponent, ComponentShutdown>(OnSlowRemove);
 
         SubscribeLocalEvent<StunnedComponent, ComponentStartup>(UpdateCanMove);
-        SubscribeLocalEvent<StunnedComponent, ComponentShutdown>(UpdateCanMove);
+        SubscribeLocalEvent<StunnedComponent, ComponentShutdown>((Entity<StunnedComponent> ent, ref ComponentShutdown _) => _blocker.UpdateCanMove(ent)); // WOLFGATE(EngineCompat): engine v297 raises ComponentShutdown by-ref
 
         SubscribeLocalEvent<StunOnContactComponent, ComponentStartup>(OnStunOnContactStartup);
         SubscribeLocalEvent<StunOnContactComponent, StartCollideEvent>(OnStunOnContactCollide);
 
         // helping people up if they're knocked down
-        // WOLFGATE(Standing) START: WFHelpUpSystem handles helping up, including through a hug
+        // WOLFGATE(Standing) START: WGHelpUpSystem handles helping up, including through a hug
         // SubscribeLocalEvent<KnockedDownComponent, InteractHandEvent>(OnInteractHand);
         // WOLFGATE END
         SubscribeLocalEvent<SlowedDownComponent, RefreshMovementSpeedModifiersEvent>(OnRefreshMovespeed);
@@ -151,12 +152,12 @@ public abstract partial class SharedStunSystem : EntitySystem
         // WOLFGATE(Standing) START: only the server sends this; a client sent one for every knockdown it saw
         // RaiseNetworkEvent(new CheckAutoGetUpEvent(GetNetEntity(uid))); // WD EDIT
         if (_net.IsServer)
-            RaiseNetworkEvent(new CheckAutoGetUpEvent(GetNetEntity(uid)));
+            RaiseNetworkEvent(new CheckAutoGetUpEvent(GetNetEntity(uid)), Filter.Pvs(uid, entityManager: EntityManager)); // WOLFGATE(Performance): only viewers of the body need it
         // WOLFGATE END
         _layingDown.TryLieDown(uid, null, null, DropHeldItemsBehavior.DropIfStanding); // WD EDIT
     }
 
-    private void OnKnockShutdown(EntityUid uid, KnockedDownComponent component, ComponentShutdown args)
+    private void OnKnockShutdown(EntityUid uid, KnockedDownComponent component, ref ComponentShutdown args) // WOLFGATE(EngineCompat): engine v297 raises ComponentShutdown by-ref
     {
         // WD EDIT START
         if (!TryComp(uid, out StandingStateComponent? standing))
@@ -164,7 +165,8 @@ public abstract partial class SharedStunSystem : EntitySystem
 
         if (TryComp(uid, out LayingDownComponent? layingDown))
         {
-            if (layingDown.AutoGetUp && !_container.IsEntityInContainer(uid))
+            if (layingDown.AutoGetUp && !_container.IsEntityInContainer(uid)
+                && !InBedWG(uid)) // WOLFGATE(Standing): standing up unbuckles, so a body coming round in a bed climbed out
                 _layingDown.TryStandUp(uid, layingDown);
             return;
         }
@@ -172,6 +174,16 @@ public abstract partial class SharedStunSystem : EntitySystem
         _standingState.Stand(uid, standing);
         // WD EDIT END
     }
+
+    // WOLFGATE(Standing) START: a body buckled into a bed stays lying when its knockdown ends
+    /// <summary>Whether the body is buckled into something it lies in, such as a bed.</summary>
+    private bool InBedWG(EntityUid uid)
+    {
+        return TryComp(uid, out Content.Shared.Buckle.Components.BuckleComponent? buckle)
+               && CompOrNull<Content.Shared.Buckle.Components.StrapComponent>(buckle.BuckledTo)?.Position
+               == Content.Shared.Buckle.Components.StrapPosition.Down;
+    }
+    // WOLFGATE END
 
     private void OnStandAttempt(EntityUid uid, KnockedDownComponent component, StandAttemptEvent args)
     {
@@ -184,7 +196,7 @@ public abstract partial class SharedStunSystem : EntitySystem
         _movementSpeedModifier.RefreshMovementSpeedModifiers(uid);
     }
 
-    private void OnSlowRemove(EntityUid uid, SlowedDownComponent component, ComponentShutdown args)
+    private void OnSlowRemove(EntityUid uid, SlowedDownComponent component, ref ComponentShutdown args) // WOLFGATE(EngineCompat): engine v297 raises ComponentShutdown by-ref
     {
         component.SprintSpeedModifier = 1f;
         component.WalkSpeedModifier = 1f;
@@ -236,6 +248,13 @@ public abstract partial class SharedStunSystem : EntitySystem
 
         if (!Resolve(uid, ref status, false))
             return false;
+
+        // WOLFGATE(Modsuits) START: rolling MOD spheres shrug off knockdowns
+        var knockdownAttempt = new Content.Shared._WG.Modsuits.Modules.KnockDownAttemptEvent();
+        RaiseLocalEvent(uid, ref knockdownAttempt);
+        if (knockdownAttempt.Cancelled)
+            return false;
+        // WOLFGATE END
 
         if (!_statusEffect.TryAddStatusEffect<KnockedDownComponent>(uid, "KnockedDown", time, refresh))
             return false;

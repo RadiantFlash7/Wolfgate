@@ -23,6 +23,7 @@
             - MobLayer
           hard: true
     - type: Pullable
+    - type: CEZPhysics # WOLFGATE(Planets): no BaseStructure parent, so the box never fell between z-levels
     - type: CardboardBox
       effectSound: /Audio/Effects/chime.ogg
     - type: InputMover
@@ -38,7 +39,7 @@
       damageContainer: Box
     - type: Sprite
       noRot: true
-      sprite: _WF/Resprites/Wizden/Storage/Closets/misc-cardboard-box.rsi
+      sprite: _WG/Resprites/Wizden/Storage/Closets/misc-cardboard-box.rsi
       layers:
       - state: base
         map: ["enum.StorageVisualLayers.Base"]

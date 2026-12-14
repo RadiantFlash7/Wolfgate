@@ -1,0 +1,28 @@
+- type: constructionGraph
+  id: DecorBuildCoyoteTableSnooker
+  start: start
+  graph:
+  - node: start
+    edges:
+    - to: built
+      # Billiards module: a built table's cue rack starts empty.
+      completed:
+      - !type:WGEmptyCueRack {}
+      steps:
+      - material: Steel
+        amount: 2
+        doAfter: 2
+  - node: built
+    entity: CoyoteTableSnooker
+    edges:
+    - to: start
+      completed:
+      # Billiards module: the racked cues fall out.
+      - !type:WGDropRackedCues {}
+      - !type:SpawnPrototype
+        prototype: SheetSteel1
+        amount: 2
+      - !type:DeleteEntity {}
+      steps:
+      - tool: Screwing
+        doAfter: 2

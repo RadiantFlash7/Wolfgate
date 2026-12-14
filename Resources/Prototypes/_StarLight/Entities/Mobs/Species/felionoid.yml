@@ -60,7 +60,8 @@
   - type: Speech
     speechVerb: Felionoid
     allowedEmotes: ['Mew', 'Hiss', 'Meow', 'Growl', 'Purr', 'Trill']
-  - type: OwOAccent # HL: matches Starlight; combines with (does not override) other accents
+  # WOLFGATE: OwO accent removed
+  # - type: OwOAccent # HL: matches Starlight; combines with (does not override) other accents
   - type: DamageOnHighSpeedImpact # Landing on all fours!
     damage:
       types:
@@ -90,10 +91,18 @@
       Flammable: [ Touch ]
       Extinguish: [ Touch ]
     reactions:
+    # WOLFGATE(Wolfmed) START: antiseptics clean open wounds on touch, as on the humanoid base
+    - reagents: [Ethanol, Bleach, Spaceacillin]
+      methods: [Touch]
+      effects:
+      - !type:WolfmedCleanWounds
+    # WOLFGATE END
     - reagents: [ Water, SpaceCleaner ]
       methods: [ Touch ]
       effects:
       - !type:WashCreamPieReaction
+      - !type:WashChemicalBurns # WOLFGATE(Wolfmed): rinses caustic residue off, as on the humanoid base
+      - !type:WolfmedCoolOverheating # WOLFGATE(Wolfmed): cools a cybernetic limb running hot, as on the humanoid base
       - !type:Emote
         emote: Hiss
         showInChat: false

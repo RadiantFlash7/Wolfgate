@@ -61,6 +61,8 @@ public sealed partial class AudioTab : Control
             _cfg.GetCVar(CCVars.MaxMaxAmbientSourcesConfigured));
 
         // Mono begin
+        // WOLFGATE(Options) START: Mono's combat music settings moved to the Wolfgate tabs
+        /*
         Control.AddOptionPercentSlider(
             MonoCVars.CombatMusicVolume,
             SliderVolumeCombatMusic,
@@ -81,6 +83,8 @@ public sealed partial class AudioTab : Control
             (_, value) => Loc.GetString("ui-options-combat-music-sec-format", ("value", value))); // and also i think 2 minutes is enough of an upper limit since it refreshes anytime you turn it back on even for a second
 
         Control.AddOptionCheckBox(MonoCVars.CombatMusicEnabled, CombatMusicCheckBox);
+        */
+        // WOLFGATE END
         // Mono end
         Control.AddOptionCheckBox(CCVars.LobbyMusicEnabled, LobbyMusicCheckBox);
         Control.AddOptionCheckBox(CCVars.RestartSoundsEnabled, RestartSoundsCheckBox);

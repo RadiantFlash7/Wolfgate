@@ -6,7 +6,8 @@ using Content.Server.Power.EntitySystems;
 using Content.Server.Speech;
 using Content.Server.Speech.Components;
 using Content.Server._EinsteinEngines.Language;
-using Content.Shared._WF.ChatFont; // WOLFGATE(ChatFont)
+using Content.Shared._WG.ChatFont; // WOLFGATE(ChatFont)
+using Content.Shared._EinsteinEngines.Language; // WOLFGATE: the call carries the language it was spoken in
 using Content.Shared.Chat;
 using Content.Shared.Database;
 using Content.Shared.Labels.Components;
@@ -92,7 +93,10 @@ public sealed partial class TelephoneSystem : SharedTelephoneSystem
         if (!_recentChatMessages.Add((args.Source, args.Message, entity)))
             return;
 
-        SendTelephoneMessage(args.Source, args.Message, entity);
+        // WOLFGATE START: the call carries the language it was spoken in, not the phone's Universal
+        // SendTelephoneMessage(args.Source, args.Message, entity);
+        SendTelephoneMessage(args.Source, args.Message, entity, language: args.Language ?? _language.GetLanguage(args.Source));
+        // WOLFGATE END
     }
 
     private void OnTelephoneMessageReceived(Entity<TelephoneComponent> entity, ref TelephoneMessageReceivedEvent args)
@@ -331,7 +335,11 @@ public sealed partial class TelephoneSystem : SharedTelephoneSystem
         SetTelephoneMicrophoneState(entity, false);
     }
 
-    private void SendTelephoneMessage(EntityUid messageSource, string message, Entity<TelephoneComponent> source, bool escapeMarkup = true)
+    // WOLFGATE START: the call carries the language it was spoken in, not the phone's Universal
+    // private void SendTelephoneMessage(EntityUid messageSource, string message, Entity<TelephoneComponent> source, bool escapeMarkup = true)
+    private void SendTelephoneMessage(EntityUid messageSource, string message, Entity<TelephoneComponent> source, bool escapeMarkup = true,
+        LanguagePrototype? language = null)
+    // WOLFGATE END
     {
         // This method assumes that you've already checked that this
         // telephone is able to transmit messages and that it can
@@ -355,8 +363,8 @@ public sealed partial class TelephoneSystem : SharedTelephoneSystem
 
         var wrappedMessage = Loc.GetString(speech.Bold ? "chat-telephone-message-wrap-bold" : "chat-telephone-message-wrap",
             ("color", Color.White),
-            ("fontType", CompOrNull<WFChatFontComponent>(messageSource)?.Font ?? speech.FontId), // WOLFGATE(ChatFont): the caller's picked font
-            ("fontSize", WFChatFontRules.ScaleSize(speech.FontSize, CompOrNull<WFChatFontComponent>(messageSource))), // WOLFGATE(ChatFont): the picked font's size scale
+            ("fontType", CompOrNull<WGChatFontComponent>(messageSource)?.Font ?? speech.FontId), // WOLFGATE(ChatFont): the caller's picked font
+            ("fontSize", WGChatFontRules.ScaleSize(speech.FontSize, CompOrNull<WGChatFontComponent>(messageSource))), // WOLFGATE(ChatFont): the picked font's size scale
             ("verb", Loc.GetString(_random.Pick(speech.SpeechVerbStrings))),
             ("name", name),
             ("message", content));
@@ -374,7 +382,10 @@ public sealed partial class TelephoneSystem : SharedTelephoneSystem
         RaiseLocalEvent(source, ref evSentMessage);
         source.Comp.StateStartTime = _timing.CurTime;
 
-        var evReceivedMessage = new TelephoneMessageReceivedEvent(message, chatMsg, messageSource, source);
+        // WOLFGATE START: the call carries the language it was spoken in, not the phone's Universal
+        // var evReceivedMessage = new TelephoneMessageReceivedEvent(message, chatMsg, messageSource, source);
+        var evReceivedMessage = new TelephoneMessageReceivedEvent(message, chatMsg, messageSource, source, language);
+        // WOLFGATE END
 
         foreach (var receiver in source.Comp.LinkedTelephones)
         {

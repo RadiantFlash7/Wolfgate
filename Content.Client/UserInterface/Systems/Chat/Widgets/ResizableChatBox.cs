@@ -12,6 +12,10 @@ public sealed partial class ResizableChatBox : ChatBox
         public ResizableChatBox()
         {
             IoCManager.InjectDependencies(this);
+            // WOLFGATE(UserInterface): the drag edges work over the chat's contents and just past its frame
+            // The chat is a BoxContainer, so the strip is a zero-width slot after the panel rather than an overlay; its
+            // hit test adds its Position back and measures against this control's size, so it still reaches over the panel.
+            AddChild(new Content.Client._WG.UserInterface.ResizeEdges.WGResizeEdge(Robust.Shared.Maths.DirectionFlag.West | Robust.Shared.Maths.DirectionFlag.South, () => !WgCockpitDocked && !WgLogPoppedOut && !WgShrunk)); // WOLFGATE(ChatTabs): a collapsed box can't be resized either
         }
 // TODO: Revisit the resizing stuff after https://github.com/space-wizards/RobustToolbox/issues/1392 is done,
         // Probably not "supposed" to inject IClyde, but I give up.
@@ -95,9 +99,9 @@ public sealed partial class ResizableChatBox : ChatBox
 
         private DragMode GetDragModeFor(Vector2 relativeMousePos)
         {
-            if (WfCockpitDocked) return DragMode.None; // WOLFGATE(Cockpit): the cockpit controls chat sizing.
-            // WOLFGATE(ChatTabs): the input line left behind by a popped-out log can't be resized
-            if (WfLogPoppedOut)
+            if (WgCockpitDocked) return DragMode.None; // WOLFGATE(Cockpit): the cockpit controls chat sizing.
+            // WOLFGATE(ChatTabs): the input line left behind by a popped-out or collapsed log can't be resized
+            if (WgLogPoppedOut || WgShrunk)
                 return DragMode.None;
 
             var mode = DragMode.None;
@@ -199,7 +203,7 @@ public sealed partial class ResizableChatBox : ChatBox
 
         private void ClampSize(float? desiredLeft = null, float? desiredBottom = null)
         {
-            if (WfCockpitDocked) return; // WOLFGATE(Cockpit): preserve the normal chat margins while docked.
+            if (WgCockpitDocked) return; // WOLFGATE(Cockpit): preserve the normal chat margins while docked.
             if (Parent == null)
                 return;
 

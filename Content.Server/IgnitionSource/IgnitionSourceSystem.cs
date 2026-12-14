@@ -11,9 +11,21 @@ public sealed partial class IgnitionSourceSystem : SharedIgnitionSourceSystem
     {
         base.Update(frameTime);
 
-        var query = EntityQueryEnumerator<IgnitionSourceComponent, TransformComponent>();
-        while (query.MoveNext(out var uid, out var comp, out var xform))
+        // WOLFGATE(Performance): expose once per atmos step; repeats between steps change nothing
+        if (!WGExposeDue(frameTime))
+            return;
+
+        // WOLFGATE(Performance) START: walk a copy of the lit list; a fire this starts can light another source
+        // var query = EntityQueryEnumerator<IgnitionSourceComponent, TransformComponent>();
+        // while (query.MoveNext(out var uid, out var comp, out var xform))
+        _wgLitWalk.Clear();
+        _wgLitWalk.AddRange(WGLit);
+        foreach (var uid in _wgLitWalk)
         {
+            if (Paused(uid) || !TryComp(uid, out IgnitionSourceComponent? comp) || !TryComp(uid, out TransformComponent? xform))
+                continue;
+            // WOLFGATE END
+
             if (!comp.Ignited)
                 continue;
 

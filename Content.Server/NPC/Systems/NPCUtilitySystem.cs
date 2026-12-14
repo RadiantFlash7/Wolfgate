@@ -43,8 +43,13 @@ using Robust.Shared.Utility;
 using Content.Shared.Atmos.Components;
 using System.Linq;
 using Content.Shared.StatusEffect; // Frontier
-using Content.Server._WF.Xenonids.Parasite.AI; // WOLFGATE(Xenonids)
-using Content.Shared._WF.Xenonids.Parasite; // WOLFGATE(Xenonids)
+using Content.Server._WG.Xenonids.Parasite.AI; // WOLFGATE(Xenonids)
+using Content.Server._WG.Xenonids.Wild; // WOLFGATE(Xenonids)
+using Content.Shared._WG.Xenonids.Construction.Nest; // WOLFGATE(Xenonids)
+using Content.Shared._WG.Xenonids.Parasite; // WOLFGATE(Xenonids)
+using Content.Server._WG.Fauna; // WOLFGATE(Fauna)
+using Content.Server._WG.NpcCrew.HTN; // WOLFGATE(NpcCrew)
+using Content.Server._WG.NpcCrew.Systems; // WOLFGATE(NpcCrew)
 
 namespace Content.Server.NPC.Systems;
 
@@ -74,6 +79,9 @@ public sealed partial class NPCUtilitySystem : EntitySystem
     [Dependency] private GunSystem _gun = default!; // Mono
     [Dependency] private NPCCombatSystem _npcCombat = default!;
     [Dependency] private TurretTargetSettingsSystem _turretTargetSettings = default!;
+    [Dependency] private FaunaCorpseEaterSystem _faunaEater = default!; // WOLFGATE(Fauna)
+
+    private readonly List<EntityUid> _wgHostileScratch = new(); // WOLFGATE(Performance): reused by NearbyHostilesQuery
 
     private EntityQuery<PuddleComponent> _puddleQuery;
     private EntityQuery<TransformComponent> _xformQuery;
@@ -97,6 +105,7 @@ public sealed partial class NPCUtilitySystem : EntitySystem
         _physicsQuery = GetEntityQuery<PhysicsComponent>(); // Mono
         _requireTargetQuery = GetEntityQuery<RequireProjectileTargetComponent>(); // Mono
         _factionQuery = GetEntityQuery<NpcFactionMemberComponent>(); // Mono
+        WgInitializeEmptySearch(); // WOLFGATE(Performance): how long an empty search is remembered
     }
 
     /// <summary>
@@ -111,6 +120,10 @@ public sealed partial class NPCUtilitySystem : EntitySystem
         // TODO: PickHostilesop or whatever needs to juse be UtilityQueryOperator
 
         var weh = _proto.Index<UtilityQueryPrototype>(proto);
+        // WOLFGATE(Performance) START: a search that just found nothing isn't repeated at once
+        if (WgFoundNothing(blackboard, weh))
+            return UtilityResult.Empty;
+        // WOLFGATE END
         var ents = _entPool.Get();
 
         foreach (var query in weh.Query)
@@ -129,6 +142,7 @@ public sealed partial class NPCUtilitySystem : EntitySystem
         if (ents.Count == 0)
         {
             _entPool.Return(ents);
+            WgNoteNothing(blackboard, weh); // WOLFGATE(Performance): remember the search that found nothing
             return UtilityResult.Empty;
         }
 
@@ -166,6 +180,10 @@ public sealed partial class NPCUtilitySystem : EntitySystem
             results.Add(ent, score);
         }
 
+        // WOLFGATE(Performance) START: nothing in view was wanted, which is as good as nothing in view
+        if (results.Count == 0)
+            WgNoteNothing(blackboard, weh);
+        // WOLFGATE END
         var result = new UtilityResult(results);
         blackboard.Remove<EntityUid>(NPCBlackboard.UtilityTarget);
         _entPool.Return(ents);
@@ -392,7 +410,8 @@ public sealed partial class NPCUtilitySystem : EntitySystem
             }
             case TargetIsAliveCon:
             {
-                return _mobState.IsAlive(targetUid) ? 1f : 0f;
+                // WOLFGATE(Pyramid): the Pyramid is a live target too
+                return _mobState.IsAlive(targetUid) || WgIsOccupiedVehicle(targetUid) || WgIsLivePyramid(targetUid) ? 1f : 0f; // WOLFGATE(Vehicles): an occupied vehicle is a live target.
             }
             case TargetIsCritCon:
             {
@@ -441,11 +460,35 @@ public sealed partial class NPCUtilitySystem : EntitySystem
                 return !TryComp<MobStateComponent>(targetUid, out var mobState) || _mobState.IsAlive(targetUid, mobState) ? 1f : 0f;
             }
             // WOLFGATE(Xenonids) START: AI facehuggers pick hosts they can still infect
-            case WFTargetInfectableCon:
+            case WGTargetInfectableCon:
             {
                 return TryComp<InfectableComponent>(targetUid, out var infectable)
                        && !infectable.BeingInfected
                        && !HasComp<VictimInfectedComponent>(targetUid) ? 1f : 0f;
+            }
+            // WOLFGATE END
+            // WOLFGATE(Xenonids) START: wild xenos leave nested hosts alone
+            case WGTargetNotNestedCon:
+            {
+                return HasComp<XenoNestedComponent>(targetUid) ? 0f : 1f;
+            }
+            // WOLFGATE END
+            // WOLFGATE(Fauna) START: fauna pick items their corpse eater accepts, such as ore
+            case FaunaCanEatCon:
+            {
+                return TryComp<FaunaCorpseEaterComponent>(owner, out var eater)
+                       && _faunaEater.CanEat((owner, eater), targetUid) ? 1f : 0f;
+            }
+            // WOLFGATE END
+            // WOLFGATE(NpcCrew) START: crew keep their chores on the ship they serve, one crewman to each
+            case WGTargetOnHomeGridCon:
+            {
+                var home = EntityManager.System<WGCrewSystem>().HomeGrid(owner) ?? Transform(owner).GridUid;
+                return home != null && Transform(targetUid).GridUid == home ? 1f : 0f;
+            }
+            case WGTargetUnclaimedCon:
+            {
+                return EntityManager.System<WGCrewClaimSystem>().ClaimedByOther(owner, targetUid, "Target") ? 0f : 1f;
             }
             // WOLFGATE END
             default:
@@ -545,10 +588,15 @@ public sealed partial class NPCUtilitySystem : EntitySystem
             }
             case NearbyHostilesQuery:
             {
-                foreach (var ent in _npcFaction.GetNearbyHostiles(owner, vision))
+                // WOLFGATE(Performance) START: scratch-list overload avoids LINQ and per-call allocation
+                _wgHostileScratch.Clear();
+                _npcFaction.GetNearbyHostiles(owner, vision, _wgHostileScratch);
+                foreach (var ent in _wgHostileScratch)
                 {
                     entities.Add(ent);
                 }
+                _wgHostileScratch.Clear();
+                // WOLFGATE END
                 break;
             }
             // Mono - TODO: consider factions

@@ -16,7 +16,9 @@
                 <CheckBox Name="ParallaxLowQualityCheckBox" Text="{Loc 'ui-options-parallax-low-quality'}" />
                 <CheckBox Name="AmbientOcclusionCheckBox" Text="{Loc 'ui-options-ambient-occlusion'}" />
                 <!-- Far Horizons start -->
-                <CheckBox Name="RenderStarSystemCheckBox" Text="{Loc 'ui-options-render-star-system'}" />
+                <!-- WOLFGATE(Options) START: fork setting moved to the Wolfgate tabs -->
+                <!-- <CheckBox Name="RenderStarSystemCheckBox" Text="{Loc 'ui-options-render-star-system'}" /> -->
+                <!-- WOLFGATE END -->
                 <!-- Far Horizons end -->
 
                 <!-- Interface -->

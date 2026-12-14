@@ -1,6 +1,7 @@
 using Robust.Shared.Audio;
 using Content.Server.Chat;
 using Content.Server.Chat.Systems;
+using Content.Shared._WG.Voice; // WOLFGATE(Voice)
 using Content.Shared.Speech;
 using Robust.Shared.Audio.Systems;
 using Robust.Shared.Player;
@@ -16,6 +17,7 @@ namespace Content.Server.Speech
         [Dependency] private IPrototypeManager _protoManager = default!;
         [Dependency] private IRobustRandom _random = default!;
         [Dependency] private SharedAudioSystem _audio = default!;
+        [Dependency] private Content.Shared._WG.Performance.SharedWGLightSoundSystem _wgLightSound = default!; // WOLFGATE(Performance): plays the speech sound
 
         public override void Initialize()
         {
@@ -63,6 +65,10 @@ namespace Content.Server.Speech
             if (component.SpeechSounds == null)
                 return;
 
+            // WOLFGATE(Voice): the voice plays instead, unless the character chose the message sound
+            if (TryComp<SpeechVoiceComponent>(uid, out var voice) && voice.Voice.Enabled)
+                return;
+
             var currentTime = _gameTiming.CurTime;
             var cooldown = TimeSpan.FromSeconds(component.SoundCooldownTime);
 
@@ -72,7 +78,8 @@ namespace Content.Server.Speech
 
             var sound = GetSpeechSound((uid, component), args.Message);
             component.LastTimeSoundPlayed = currentTime;
-            _audio.PlayPvs(sound, uid);
+            // _audio.PlayPvs(sound, uid);
+            _wgLightSound.PlayPvs(sound, uid); // WOLFGATE(Performance): speech makes no sound entity
         }
     }
 }

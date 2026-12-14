@@ -92,6 +92,21 @@
           - SecurityUplink
 
 - type: listing
+  id: UplinkSecurityAnubis
+  name:  uplink-security-anubis-name
+  description: uplink-security-anubis-desc
+  productEntity: ClothingBackpackDuffelAnubisBundle
+  cost:
+    FederationMilitaryCredit: 100
+  categories:
+    - UplinkSecurityWeapons
+  conditions:
+    - !type:StoreWhitelistCondition
+      whitelist:
+        tags:
+          - SecurityUplink
+
+- type: listing
   id: UplinkSecuritySurgeryDuffel
   name:  uplink-security-surgery-duffel-name
   description: uplink-security-surgery-duffel-desc
@@ -128,21 +143,23 @@
       tags:
       - SecurityUplink
 
-- type: listing
-  id: UplinkSecurityCash100000
-  name: uplink-security-cash100000-name
-  description: uplink-security-cash100000-desc
-  productEntity: SpaceCash100000
-  icon: { sprite: _NF/Objects/Economy/cash.rsi, state: cash_100000 }
-  cost:
-    FederationMilitaryCredit: 50
-  categories:
-    - UplinkSecurityUtility
-  conditions:
-    - !type:StoreWhitelistCondition
-      whitelist:
-        tags:
-          - SecurityUplink
+# WOLFGATE(FactionBalance) START: currency exchange, not faction gear; the PDV uplink has none
+# - type: listing
+#   id: UplinkSecurityCash100000
+#   name: uplink-security-cash100000-name
+#   description: uplink-security-cash100000-desc
+#   productEntity: SpaceCash100000
+#   icon: { sprite: _NF/Objects/Economy/cash.rsi, state: cash_100000 }
+#   cost:
+#     FederationMilitaryCredit: 50
+#   categories:
+#     - UplinkSecurityUtility
+#   conditions:
+#     - !type:StoreWhitelistCondition
+#       whitelist:
+#         tags:
+#           - SecurityUplink
+# WOLFGATE END
 
 #- type: listing
 #  id: UplinkSecurityMagazineSubsonic
@@ -258,7 +275,7 @@
   description: uplink-security-t0-voucher-desc
   productEntity: ShipVoucherTsfT0
   cost:
-    FederationMilitaryCredit: 25
+    FederationMilitaryCredit: 0 # WOLFGATE(FactionBalance): T0 is free and T1 a token cost for both factions (was 25)
   categories:
   - UplinkSecurityVouchers
   conditions:
@@ -266,6 +283,45 @@
     whitelist:
       tags:
       - FactionStaticUplinkTsf
+  # WOLFGATE(FactionBalance) START: a free T0 has a per-player cooldown so it can't be printed endlessly
+  - !type:WGListingCooldownCondition
+    key: T0VoucherTsf
+  productEvent: !type:WGListingCooldownEvent
+    key: T0VoucherTsf
+  raiseProductEventOnUser: true
+  # WOLFGATE END
+
+- type: listing
+  id: UplinkSecurityT1Voucher
+  name:  uplink-security-t1-voucher-name
+  description: uplink-security-t1-voucher-desc
+  productEntity: ShipVoucherTsfT1
+  cost:
+    FederationMilitaryCredit: 10 # WOLFGATE(FactionBalance): T0 is free and T1 a token cost for both factions (was 90)
+  categories:
+  - UplinkSecurityVouchers
+  conditions:
+  - !type:StoreWhitelistCondition
+    whitelist:
+      tags:
+      - FactionStaticUplinkTsf
+
+# WOLFGATE(FactionBalance) START: T2 and up are printed at the faction lathe from the same materials for both factions
+# - type: listing
+#   id: UplinkSecurityT2Voucher
+#   name:  uplink-security-t2-voucher-name
+#   description: uplink-security-t2-voucher-desc
+#   productEntity: ShipVoucherTsfT2
+#   cost:
+#     FederationMilitaryCredit: 150
+#   categories:
+#   - UplinkSecurityVouchers
+#   conditions:
+#   - !type:StoreWhitelistCondition
+#     whitelist:
+#       tags:
+#       - FactionStaticUplinkTsf
+# WOLFGATE END
 
 # Misc
 
@@ -404,7 +460,7 @@
   description: uplink-faction-materials-exotic-desc
   productEntity: CrateMaterialsExoticFilledTsf
   cost:
-    FederationMilitaryCredit: 175 # WOLFGATE: PDV pack, price 125->175
+    FederationMilitaryCredit: 130 # WOLFGATE: TSF Balance Pass; from 175 -> 130
   categories:
   - UplinkSecurityMaterials
   conditions:

@@ -21,11 +21,14 @@ namespace Content.Server.Body.Systems
     public sealed partial class MetabolizerSystem : EntitySystem
     {
         [Dependency] private IGameTiming _gameTiming = default!;
+        [Dependency] private Content.Server._WG.Dormancy.WGDormancySystem _wgDormancy = default!; // WOLFGATE(Dormancy): skips NPC bodies nobody is near
+        private readonly List<(EntityUid Uid, MetabolizerComponent Component)> _wgDue = new(); // WOLFGATE(Wolfmed): reused due list
         [Dependency] private IPrototypeManager _prototypeManager = default!;
         [Dependency] private IRobustRandom _random = default!;
         [Dependency] private ISharedAdminLogManager _adminLogger = default!;
         [Dependency] private MobStateSystem _mobStateSystem = default!;
         [Dependency] private SharedSolutionContainerSystem _solutionContainerSystem = default!;
+        [Dependency] private Content.Server._WG.WolfChem.Purity.WGPuritySystem _wgPurity = default!; // WOLFGATE(WolfChem): impurity damage
 
         private EntityQuery<OrganComponent> _organQuery;
         private EntityQuery<SolutionContainerManagerComponent> _solutionQuery;
@@ -41,16 +44,19 @@ namespace Content.Server.Body.Systems
             SubscribeLocalEvent<MetabolizerComponent, MapInitEvent>(OnMapInit);
             SubscribeLocalEvent<MetabolizerComponent, EntityUnpausedEvent>(OnUnpaused);
             SubscribeLocalEvent<MetabolizerComponent, ApplyMetabolicMultiplierEvent>(OnApplyMetabolicMultiplier);
+            SubscribeLocalEvent<MetabolizerComponent, ComponentStartup>(WGOnStartup); // WOLFGATE(Performance): queued by its next update
         }
 
         private void OnMapInit(Entity<MetabolizerComponent> ent, ref MapInitEvent args)
         {
             ent.Comp.NextUpdate = _gameTiming.CurTime + ent.Comp.UpdateInterval;
+            WGEnqueue(ent); // WOLFGATE(Performance)
         }
 
         private void OnUnpaused(Entity<MetabolizerComponent> ent, ref EntityUnpausedEvent args)
         {
             ent.Comp.NextUpdate += args.PausedTime;
+            WGEnqueue(ent); // WOLFGATE(Performance): a paused metabolizer left the queue
         }
 
         private void OnMetabolizerInit(Entity<MetabolizerComponent> entity, ref ComponentInit args)
@@ -85,13 +91,21 @@ namespace Content.Server.Body.Systems
         {
             base.Update(frameTime);
 
-            var metabolizers = new ValueList<(EntityUid Uid, MetabolizerComponent Component)>(Count<MetabolizerComponent>());
-            var query = EntityQueryEnumerator<MetabolizerComponent>();
-
-            while (query.MoveNext(out var uid, out var comp))
-            {
-                metabolizers.Add((uid, comp));
-            }
+            // WOLFGATE(Wolfmed) START: reuse one list and buffer only the metabolizers that are due.
+            // var metabolizers = new ValueList<(EntityUid Uid, MetabolizerComponent Component)>(Count<MetabolizerComponent>());
+            var metabolizers = _wgDue;
+            metabolizers.Clear();
+            // WOLFGATE END
+            // WOLFGATE(Performance) START: only the due metabolizers come off the queue, instead of a walk of every organ
+            // var query = EntityQueryEnumerator<MetabolizerComponent>();
+            //
+            // while (query.MoveNext(out var uid, out var comp))
+            // {
+            //     if (_gameTiming.CurTime < comp.NextUpdate) continue; // WOLFGATE(Wolfmed): the loop below skips these anyway.
+            //     metabolizers.Add((uid, comp));
+            // }
+            WGCollectDue(metabolizers);
+            // WOLFGATE END
 
             foreach (var (uid, metab) in metabolizers)
             {
@@ -100,8 +114,11 @@ namespace Content.Server.Body.Systems
                     continue;
 
                 metab.NextUpdate += metab.UpdateInterval;
+                if (_wgDormancy.BodySleeps(uid)) continue; // WOLFGATE(Dormancy): an NPC body no player is near on a planet skips its upkeep
                 TryMetabolize((uid, metab));
             }
+
+            WGRequeue(metabolizers); // WOLFGATE(Performance): back in the queue at the new times
         }
 
         private void TryMetabolize(Entity<MetabolizerComponent, OrganComponent?, SolutionContainerManagerComponent?> ent)
@@ -165,7 +182,8 @@ namespace Content.Server.Body.Systems
                 }
 
                 // Frontier: all cryogenic reagents in the solution should be processed, others should be limited (buff cryo meds)
-                if (reagents >= ent.Comp1.MaxReagentsProcessable && !proto.Metabolisms.ContainsKey("Cryogenic"))
+                // WOLFGATE(Wolfmed): a lung takes every gas of a breath, past the cap
+                if (reagents >= ent.Comp1.MaxReagentsProcessable && !proto.Metabolisms.ContainsKey("Cryogenic") && !WGBreathedGas(ent, proto))
                     continue;
                 // End Frontier
 
@@ -179,12 +197,16 @@ namespace Content.Server.Body.Systems
                     if (!proto.Metabolisms.TryGetValue(group.Id, out var entry))
                         continue;
 
-                    var rate = entry.MetabolismRate * group.MetabolismRateModifier;
-
-                    // Remove $rate, as long as there's enough reagent there to actually remove that much
-                    mostToRemove = FixedPoint2.Clamp(rate, 0, quantity);
-
-                    float scale = (float) mostToRemove / (float) rate;
+                    // WOLFGATE(WolfChem) START: a rate below 0.01 u a tick builds up instead of rounding to nothing
+                    // var rate = entry.MetabolismRate * group.MetabolismRateModifier;
+                    //
+                    // // Remove $rate, as long as there's enough reagent there to actually remove that much
+                    // mostToRemove = FixedPoint2.Clamp(rate, 0, quantity);
+                    //
+                    // float scale = (float) mostToRemove / (float) rate;
+                    mostToRemove = WGGranularRate(ent, reagent.Prototype, group.Id, entry.MetabolismRate, group.MetabolismRateModifier, quantity, out var scale);
+                    // WOLFGATE END
+                    scale *= solution.GetPurity(reagent.Prototype); // WOLFGATE(WolfChem): a graded reagent works at its grade
 
                     // if it's possible for them to be dead, and they are,
                     // then we shouldn't process any effects, but should probably
@@ -228,12 +250,19 @@ namespace Content.Server.Body.Systems
                 // remove a certain amount of reagent
                 if (mostToRemove > FixedPoint2.Zero)
                 {
+                    _wgPurity.ApplyImpurity(ent.Comp2?.Body ?? solutionEntityUid.Value, mostToRemove, solution.GetPurity(reagent.Prototype), proto.Group); // WOLFGATE(WolfChem): the impure fraction is toxic
                     solution.RemoveReagent(reagent, mostToRemove);
                     // Frontier: do not count cryogenics chems against the reagent limit (to buff cryo meds)
                     if (!proto.Metabolisms.ContainsKey("Cryogenic"))
                         reagents++;
                     // End Frontier
                 }
+                // WOLFGATE(WolfChem) START: a tick that only carries a slow rate over still takes a slot
+                else if (WGTakeCarried() && !proto.Metabolisms.ContainsKey("Cryogenic"))
+                {
+                    reagents++;
+                }
+                // WOLFGATE END
             }
 
             _solutionContainerSystem.UpdateChemicals(soln.Value);

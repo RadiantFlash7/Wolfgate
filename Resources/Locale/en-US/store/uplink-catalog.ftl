@@ -197,8 +197,8 @@ uplink-macro-bomb-implanter-desc = Inject this and on death you'll create a larg
 uplink-uplink-implanter-name = Uplink Implanter
 uplink-uplink-implanter-desc = Stealthily order equipment without the need for a PDA. Swallow telecrystals to top up the uplink.
 
-uplink-deathrattle-implant-name = Box Of Deathrattle Implants
-uplink-deathrattle-implant-desc = A box containing enough deathrattle implants for the whole squad. Relays a message containing your position to the underground channel when you go into a critical state or die, the only ones you can trust.
+uplink-deathrattle-implant-name = Deathrattle Implant
+uplink-deathrattle-implant-desc = Relays a message containing your position to the underground channel when you go into a critical state or die, the only ones you can trust.
 
 uplink-death-acidifier-implant-name = Death Acidifier Implant
 uplink-death-acidifier-implant-desc = Completely melts the user and their equipment on use or death.
@@ -459,7 +459,10 @@ uplink-combat-bakery-name = Combat Bakery Kit
 uplink-combat-bakery-desc = A kit of clandestine baked weapons. Contains a baguette sword, a pair of throwing croissants, and a special microwave board for making more. Once the job is done, eat the evidence.
 
 uplink-business-card-name = The Sultan's Business Card
-uplink-business-card-desc = A business card depicting a blood-red S. Any Dynasty rahkshan would tell you it symbolises the Sultan. You can buy no more than three of them.
+# WOLFGATE(LoreBook) START: the red S is a Syndicate trophy, not the Sultan's mark
+# uplink-business-card-desc = A business card depicting a blood-red S. Any Dynasty rahkshan would tell you it symbolises the Sultan. You can buy no more than three of them.
+uplink-business-card-desc = A business card depicting a blood-red S. Any Dynasty rahkshan would tell you it symbolises the Sultan. Any Dynasty elder would tell you it doesn't. You can buy no more than three of them.
+# WOLFGATE END
 
 uplink-fake-mindshield-name = Fake Mindshield
 uplink-fake-mindshield-desc = A togglable implant capable of mimicking the same transmissions a real mindshield puts out when on, tricking capable Heads-up displays into thinking you have a mindshield (Nanotrasen brand implanter not provided.)

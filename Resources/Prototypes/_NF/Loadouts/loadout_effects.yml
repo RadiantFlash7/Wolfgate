@@ -7,7 +7,7 @@
     - SlimePerson
     - Vox
 # WOLFGATE(Biotype): the box is for flesh bodies, whatever the species
-  - !type:WFBiotypeLoadoutEffect
+  - !type:WGBiotypeLoadoutEffect
     biotypes:
     - Organic
 
@@ -26,7 +26,7 @@
     - Oni
     - Felinid
     - Vulpkanin
-    - WFCanine # WOLFGATE(Species)
+    - WGCanine # WOLFGATE(Species)
     - Harpy
     - Rodentia
     - Protogen # Mono
@@ -35,7 +35,6 @@
     - IPC # Goob
     - Yowie # Goob
     - Tajaran # Goob
-    - Hydrakin # Mono
     # WOLFGATE(Species) START: the six species the earlier port missed
     - Felionoid
     - Avali
@@ -45,7 +44,7 @@
     - Synth
     # WOLFGATE END
 # WOLFGATE(Biotype): the box is for flesh bodies, whatever the species
-  - !type:WFBiotypeLoadoutEffect
+  - !type:WGBiotypeLoadoutEffect
     biotypes:
     - Organic
 
@@ -65,7 +64,7 @@
     - Oni
     - Felinid
     - Vulpkanin
-    - WFCanine # WOLFGATE(Species)
+    - WGCanine # WOLFGATE(Species)
     - Harpy
     - Rodentia
     - Protogen # Mono
@@ -74,7 +73,6 @@
     - IPC # Goob
     - Tajaran # Goob
     - Diona # Mono
-    - Hydrakin # Mono
     - Feroxi # Mono/DV
     # WOLFGATE(Species) START: the six species the earlier port missed
     - Felionoid

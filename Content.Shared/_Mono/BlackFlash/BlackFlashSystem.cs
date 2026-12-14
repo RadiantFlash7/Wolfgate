@@ -1,5 +1,4 @@
 using System.Numerics;
-using Content.Shared._Obelisk.Species.Components;
 using Content.Shared.Actions;
 using Content.Shared.Camera;
 using Content.Shared.Damage.Systems;
@@ -86,12 +85,6 @@ public sealed partial class BlackFlashSystem : EntitySystem
             blackFlashChance *= 10;
         }
 
-        if (HasComp<HydrakinComponent>(args.User))
-        {
-            blackFlashChance *= _cfg.GetCVar<float>("mono.fun.blackflash_hydrakin_chance_multiplier");
-            damageMult *= 2; // the birds have cursed energy
-        }
-
         if (SwingRoll(_timing.CurTick.Value, GetNetEntity(args.User).Id, GetNetEntity(args.Weapon).Id) >= blackFlashChance)
         {
             RemComp<BlackFlashLastHitComponent>(args.User); // Failed.
@@ -173,7 +166,8 @@ public sealed partial class BlackFlashSystem : EntitySystem
 
         RemComp<BlackFlashArmedComponent>(weapon);
 
-        args.BonusDamage += args.BaseDamage * (flash.DamageMultiplier - 1f);
+        // WOLFGATE: apply configured flat damage after melee modifiers
+        args.PostModifierDamage += flash.Damage;
 
         var origin = _transform.GetWorldPosition(args.User);
         foreach (var target in args.HitEntities)
@@ -188,6 +182,10 @@ public sealed partial class BlackFlashSystem : EntitySystem
 
     private void Detonate(EntityUid user, BlackFlashComponent settings, EntityUid target, Vector2 direction)
     {
+        // WOLFGATE: don't launch the locker or crate the user is inside
+        if (_transform.IsParentOf(Transform(target), user))
+            return;
+
         _stun.TryParalyze(target, settings.StunTime, false);
 
         var hitstop = EnsureComp<BlackFlashHitstopComponent>(target);

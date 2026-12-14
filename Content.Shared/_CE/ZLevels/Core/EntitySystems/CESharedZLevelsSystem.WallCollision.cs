@@ -27,6 +27,8 @@ public abstract partial class CESharedZLevelsSystem
     // In the event that grid processing ever becomes multithreaded; may God grant salvation to your soul.
     private List<Box2Rotated> _sweptArea = new();
 
+    private readonly List<EntityUid> _wgWallScratch = new(); // WOLFGATE(Performance): reused by GetWallContacts
+
     /// <summary>
     /// Every wall the hull is currently sitting on, on the z-level it occupies.
     /// </summary>
@@ -49,29 +51,40 @@ public abstract partial class CESharedZLevelsSystem
 
         var walls = _wallsNearGrid.GetOrNew(gridUid);
 
-        if (_previousGridPosition.TryGetValue(gridUid, out var previous) && previous.Map == map)
-        {
-            if (!current.Equals(previous.Bounds)) // Don't rerun swept check on a non-moving grid.
-            {
-                _sweptArea.Clear();
-                GetSweptArea(previous.Bounds, current, _sweptArea);
-
-                foreach (var box in _sweptArea)
-                    CacheWalls((map, mapGrid), box, walls);
-            }
-        }
-        else
-        {
-            walls.Clear(); // Rechecking entire AABB; don't keep stale walls.
-            CacheWalls((map, mapGrid), current, walls);
-        }
+        // WOLFGATE(Performance) START: cache a region around the grid, not the swept area each tick a jittering grid moves
+        // if (_previousGridPosition.TryGetValue(gridUid, out var previous) && previous.Map == map)
+        // {
+        //     if (!current.Equals(previous.Bounds)) // Don't rerun swept check on a non-moving grid.
+        //     {
+        //         _sweptArea.Clear();
+        //         GetSweptArea(previous.Bounds, current, _sweptArea);
+        //
+        //         foreach (var box in _sweptArea)
+        //             CacheWalls((map, mapGrid), box, walls);
+        //     }
+        // }
+        // else
+        // {
+        //     walls.Clear(); // Rechecking entire AABB; don't keep stale walls.
+        //     CacheWalls((map, mapGrid), current, walls);
+        // }
+        WGCacheWallRegion(gridUid, (map, mapGrid), current, walls);
+        // WOLFGATE END
 
         _previousGridPosition[gridUid] = (map, current);
 
-        foreach (var wall in new List<EntityUid>(walls))
+        // WOLFGATE(Performance) START: pooled copy, WallCollides removes from the set while we walk it
+        _wgContactBounds = _transform.GetWorldMatrix(gridUid).TransformBox(gridComp.LocalAABB).Enlarged(gridComp.TileSize);
+        _wgWallScratch.Clear();
+        _wgWallScratch.AddRange(walls);
+
+        foreach (var wall in _wgWallScratch)
         {
             WallCollides((gridUid, gridComp), wall, walls, contacts);
         }
+
+        _wgWallScratch.Clear();
+        // WOLFGATE END
     }
 
     private void CacheWalls(Entity<MapGridComponent> map, Box2Rotated worldBounds, HashSet<EntityUid> walls)
@@ -93,12 +106,25 @@ public abstract partial class CESharedZLevelsSystem
 
         // Add an extra tile to the AABB so that we aren't constantly evicting tiles right at the edge of a grid.
         // Yes, I could just do 0.5; but 1 feels safer anyways.
-        var bounds = _transform.GetWorldMatrix(grid.Owner).TransformBox(grid.Comp.LocalAABB).Enlarged(grid.Comp.TileSize);
-        if (!bounds.Contains(_transform.GetWorldPosition(wall)))
+        // WOLFGATE(Performance) START: the grid's bounds are computed once per pass, and the region cache keeps what it holds
+        // var bounds = _transform.GetWorldMatrix(grid.Owner).TransformBox(grid.Comp.LocalAABB).Enlarged(grid.Comp.TileSize);
+        // if (!bounds.Contains(_transform.GetWorldPosition(wall)))
+        // {
+        //     walls.Remove(wall); // No longer within the grid bounding box; don't waste time on it anymore.
+        //     return;
+        // }
+        var wgWallPosition = _transform.GetWorldPosition(wall);
+        if (!_wgContactBounds.Contains(wgWallPosition))
         {
-            walls.Remove(wall); // No longer within the grid bounding box; don't waste time on it anymore.
+            if (!WGKeepWall(wgWallPosition))
+                walls.Remove(wall);
             return;
         }
+
+        // A candidate may be soft now and harden later; only what blocks right now makes a contact.
+        if (!IsWall(wall))
+            return;
+        // WOLFGATE END
 
         if (!_gridQuery.TryComp(Transform(wall).GridUid, out var wallGrid))
             return;

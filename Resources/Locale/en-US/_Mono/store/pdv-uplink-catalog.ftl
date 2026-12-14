@@ -216,6 +216,12 @@ uplink-pirate-magazine-box-357_magnum-desc = A box containing 4 .357 magnum spee
 uplink-pirate-light-rifle-magazine-box-big-name = Ammunition box (7.62x39mm FMJ)
 uplink-pirate-light-rifle-magazine-box-big-desc = A box containing 200 7.62x39mm catridges.
 
+# WOLFGATE: the uplink had no 5.56 for the Vympel it sells
+uplink-pirate-5-56x45mm-magazine-name = 5.56x45mm magazine
+uplink-pirate-5-56x45mm-magazine-desc = A rifle magazine for the Vympel.
+uplink-pirate-5-56x45mm-box-big-name = Ammunition box (5.56x45mm FMJ)
+uplink-pirate-5-56x45mm-box-big-desc = A box containing 210 5.56x45mm cartridges.
+
 uplink-pirate-shell-box-lethal-name = 12 gauge shell box (lethal)
 uplink-pirate-shell-box-lethal-desc = A box containing 32 12 gauge shotgun shells.
 
@@ -285,10 +291,16 @@ uplink-pirate-cv82-tacsuit-name = CV-82 Combat Tacsuit
 uplink-pirate-cv82-tacsuit-desc = A nimble tacsuit equipped with in-built movement prediction allowing it to speed up its user's movement.
 
 uplink-pirate-juggernaut-hardsuit-name = Juggernaut Hardsuit
-uplink-pirate-juggernaut-hardsuit-desc = A hardsuit of which the blueprint originates from the Sultan Himself, capable of walking off attacks like nothing. The armour is extremely heavy.
+# WOLFGATE(LoreBook) START: the Sultan is a woman
+# uplink-pirate-juggernaut-hardsuit-desc = A hardsuit of which the blueprint originates from the Sultan Himself, capable of walking off attacks like nothing. The armour is extremely heavy.
+uplink-pirate-juggernaut-hardsuit-desc = A hardsuit of which the blueprint originates from the Sultan Herself, capable of walking off attacks like nothing. The armour is extremely heavy.
+# WOLFGATE END
 
 uplink-pirate-stealth-hardsuit-name = Stealth Hardsuit
-uplink-pirate-stealth-hardsuit-desc = A hardsuit of which the blueprint originates from the Sultan Himself, trading armour plating for plates capable of camouflaging into the surrounding environment automatically.
+# WOLFGATE(LoreBook) START: the Sultan is a woman
+# uplink-pirate-stealth-hardsuit-desc = A hardsuit of which the blueprint originates from the Sultan Himself, trading armour plating for plates capable of camouflaging into the surrounding environment automatically.
+uplink-pirate-stealth-hardsuit-desc = A hardsuit of which the blueprint originates from the Sultan Herself, trading armour plating for plates capable of camouflaging into the surrounding environment automatically.
+# WOLFGATE END
 
 
 uplink-pirate-viper-group-standard-hardsuit-name = Viper Group JACKAL Hardsuit

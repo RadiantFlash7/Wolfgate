@@ -1,6 +1,6 @@
 using Content.Server.Atmos.Components;
 using Content.Server.Decals;
-using Content.Shared._WF.Performance; // WOLFGATE(Performance)
+using Content.Shared._WG.Performance; // WOLFGATE(Performance)
 using Content.Shared.Atmos;
 using Content.Shared.Atmos.Components;
 using Content.Shared.Atmos.Reactions;
@@ -236,6 +236,11 @@ namespace Content.Server.Atmos.EntitySystems
 
             foreach (var entity in _entSet)
             {
+                // WOLFGATE(BodyRig) START: a large body burns where it stands, not where it is hit
+                if (!_wgShape.IsOnTile(entity, tile.GridIndex, tile.GridIndices))
+                    continue;
+                // WOLFGATE END
+
                 RaiseLocalEvent(entity, ref fireEvent);
             }
         }

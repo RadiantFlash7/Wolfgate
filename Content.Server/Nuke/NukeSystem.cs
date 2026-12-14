@@ -1,3 +1,4 @@
+using Content.Server._WG.Warheads; // WOLFGATE(Warheads)
 using Content.Server.AlertLevel;
 using Content.Server.Audio;
 using Content.Server.Chat.Systems;
@@ -27,6 +28,7 @@ namespace Content.Server.Nuke;
 
 public sealed partial class NukeSystem : EntitySystem
 {
+    [Dependency] private WGWarheadSystem _wgWarheads = default!; // WOLFGATE(Warheads)
     [Dependency] private AlertLevelSystem _alertLevel = default!;
     [Dependency] private ChatSystem _chatSystem = default!;
     [Dependency] private ExplosionSystem _explosions = default!;
@@ -146,6 +148,7 @@ public sealed partial class NukeSystem : EntitySystem
 
     private void OnAnchorChanged(EntityUid uid, NukeComponent component, ref AnchorStateChangedEvent args)
     {
+        if (EntityManager.System<Content.Shared._WG.EngineCompat.SharedWGReanchorSystem>().IsReanchoring(uid)) return; // WOLFGATE(EngineCompat): ignore a grid split's re-anchor, as before engine v292
         UpdateUserInterface(uid, component);
 
         if (args.Anchored == false && component.Status == NukeStatus.ARMED && component.RemainingTime > component.DisarmDoafterLength)
@@ -583,6 +586,7 @@ public sealed partial class NukeSystem : EntitySystem
             OwningStation = transform.GridUid,
         });
 
+        _wgWarheads.OnNukeDetonated(uid); // WOLFGATE(Warheads): flash, shockwave, radiation and fallout
         _sound.StopStationEventMusic(uid, StationEventMusicType.Nuke);
         Del(uid);
     }

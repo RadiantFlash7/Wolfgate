@@ -17,6 +17,7 @@ using Robust.Shared.Prototypes;
 
 // Mono
 using Content.Shared.Destructible;
+using Content.Server._WG.Remade.Gifts; // WOLFGATE(Remade)
 
 namespace Content.Server.Materials;
 
@@ -115,8 +116,20 @@ public sealed partial class MaterialStorageSystem : SharedMaterialStorageSystem
             volume = sheetsToExtract * volumePerSheet;
         }
 
+        // WOLFGATE(Remade) START: Monolith-made material stays in the silo, or it would sell as sheets
+        var matterEv = new WGMatterEjectAttemptEvent(player, uid, msg.Material, volume);
+        RaiseLocalEvent(ref matterEv);
+        if (matterEv.Cancelled)
+            return;
+        // WOLFGATE END
+
         if (volume <= 0 || !TryChangeMaterialAmount(uid, msg.Material, -volume))
             return;
+
+        // WOLFGATE(Lathe) START: insertions were logged but not ejections
+        _adminLogger.Add(LogType.Action, LogImpact.Low,
+            $"{ToPrettyString(player):player} ejected {volume} of {msg.Material} from {ToPrettyString(uid):storage}");
+        // WOLFGATE END
 
         // Frontier
         // If we made it this far, turn off the magnet before spawning materials

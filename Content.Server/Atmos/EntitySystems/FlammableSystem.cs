@@ -62,7 +62,7 @@ namespace Content.Server.Atmos.EntitySystems
         // WOLFGATE(Performance): double buffer, so fire events queued while igniting cannot break the loop
         private Dictionary<Entity<FlammableComponent>, float> _fireEvents = new();
         private Dictionary<Entity<FlammableComponent>, float> _processingFireEvents = new(); // WOLFGATE(Performance)
-        private readonly List<Entity<FlammableComponent>> _wfDueFlammables = new(); // WOLFGATE(Performance): see Update
+        private readonly List<Entity<FlammableComponent>> _wgDueFlammables = new(); // WOLFGATE(Performance): see Update
 
         public override void Initialize()
         {
@@ -90,6 +90,7 @@ namespace Content.Server.Atmos.EntitySystems
             SubscribeLocalEvent<ExtinguishOnInteractComponent, ActivateInWorldEvent>(OnExtinguishActivateInWorld);
 
             SubscribeLocalEvent<IgniteOnHeatDamageComponent, DamageChangedEvent>(OnDamageChanged);
+            WgInitializeActive(); // WOLFGATE(Performance): tracks what is burning, wet or resisting
         }
 
         private void OnExtinguishEvent(Entity<FlammableComponent> ent, ref ExtinguishEvent args)
@@ -292,6 +293,10 @@ namespace Content.Server.Atmos.EntitySystems
 
         private void OnTileFire(Entity<FlammableComponent> ent, ref TileFireEvent args)
         {
+            // WOLFGATE(Modsuits): the plasma stabilizer module filters gas ignition.
+            if (HasComp<Content.Shared._WG.Modsuits.Modules.ModPlasmaStabilizerComponent>(ent))
+                return;
+
             var tempDelta = args.Temperature - ent.Comp.MinIgnitionTemperature;
 
             _fireEvents.TryGetValue(ent, out var maxTemp);
@@ -316,7 +321,10 @@ namespace Content.Server.Atmos.EntitySystems
 
         public void UpdateAppearance(EntityUid uid, FlammableComponent? flammable = null, AppearanceComponent? appearance = null)
         {
-            if (!Resolve(uid, ref flammable, ref appearance))
+            // WOLFGATE START: a flammable without appearance (an envelope, a xeno wall) has no fire visuals to set, not an error
+            // if (!Resolve(uid, ref flammable, ref appearance))
+            if (!Resolve(uid, ref flammable) || !Resolve(uid, ref appearance, false))
+            // WOLFGATE END
                 return;
 
             _appearance.SetData(uid, FireVisuals.OnFire, flammable.OnFire, appearance);
@@ -357,6 +365,8 @@ namespace Content.Server.Atmos.EntitySystems
                 flammable.OnFire |= ignite;
                 UpdateAppearance(uid, flammable);
             }
+
+            WgTrack(uid, flammable); // WOLFGATE(Performance): it may have caught fire or got wet
         }
 
         public void Extinguish(EntityUid uid, FlammableComponent? flammable = null)
@@ -416,6 +426,7 @@ namespace Content.Server.Atmos.EntitySystems
                 RaiseLocalEvent(uid, ref extinguished);
             }
 
+            WgTrack(uid, flammable); // WOLFGATE(Performance): it may have caught fire
             UpdateAppearance(uid, flammable);
         }
 
@@ -482,19 +493,29 @@ namespace Content.Server.Atmos.EntitySystems
             }
             _processingFireEvents.Clear(); // WOLFGATE(Performance): clear the processed buffer
 
+            if (WgSkipSweep()) // WOLFGATE(Dormancy): the once-a-second sweep runs ten times a second, not every tick.
+                return;
+
             var curTime = _timing.CurTime;
 
             // TODO: This needs cleanup to take off the crust from TemperatureComponent and shit.
             // WOLFGATE(Performance) START: burning can destroy things and spawn flammable debris, which broke the live query
-            _wfDueFlammables.Clear();
-            var query = EntityQueryEnumerator<FlammableComponent, TransformComponent>();
-            while (query.MoveNext(out var dueUid, out var dueFlammable, out _))
+            _wgDueFlammables.Clear();
+            // Only what is burning, wet or resisting has anything to do.
+            if (_wgTrackActive)
+                WgCollectDue(curTime);
+            // Finding what's due walks every flammable entity, so only do it every third tick; NextUpdate keeps the rate.
+            else if (_timing.CurTick.Value % 3 == 0)
             {
-                if (curTime >= dueFlammable.NextUpdate)
-                    _wfDueFlammables.Add((dueUid, dueFlammable));
+                var query = EntityQueryEnumerator<FlammableComponent, TransformComponent>();
+                while (query.MoveNext(out var dueUid, out var dueFlammable, out _))
+                {
+                    if (curTime >= dueFlammable.NextUpdate)
+                        _wgDueFlammables.Add((dueUid, dueFlammable));
+                }
             }
 
-            foreach (var (uid, flammable) in _wfDueFlammables)
+            foreach (var (uid, flammable) in _wgDueFlammables)
             {
                 if (flammable.Deleted || TerminatingOrDeleted(uid))
                     continue;

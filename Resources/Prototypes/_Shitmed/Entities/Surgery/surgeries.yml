@@ -58,6 +58,7 @@
   - type: SurgeryPartCondition
     part: Torso
     inverse: true
+  - type: BodyRigNotCoreCondition # WOLFGATE(BodyRig): what a custom body's torso or head is drawn on stays
 
 # I fucking hate hardcoding all of this shit to accomodate for surgery BUI.
 # If anyone can give me pointers on how to make it better I'd be incredibly grateful.
@@ -292,7 +293,7 @@
     - SurgeryStepRepairBruteTissue
     - SurgeryStepSealTendWound
   - type: SurgeryWoundedCondition
-    maxWoundSeverity: 99.99 # WOLFGATE(Wolfmed): PROTO F, P4-D19: deep wounds get WFSurgeryTendWoundsBruteDeep instead
+    maxWoundSeverity: 99.99 # WOLFGATE(Wolfmed): PROTO F, P4-D19: deep wounds get WGSurgeryTendWoundsBruteDeep instead
 
 - type: entity
   parent: SurgeryBase
@@ -307,7 +308,7 @@
     - SurgeryStepSealTendWound
   - type: SurgeryWoundedCondition
     woundGroup: Burn # WOLFGATE(Wolfmed): PROTO F, P4-D19: GetGroupSeverity must read the Burn group here
-    maxWoundSeverity: 99.99 # WOLFGATE(Wolfmed): PROTO F, P4-D19: deep wounds get WFSurgeryTendWoundsBurnDeep instead
+    maxWoundSeverity: 99.99 # WOLFGATE(Wolfmed): PROTO F, P4-D19: deep wounds get WGSurgeryTendWoundsBurnDeep instead
 
 - type: entity
   parent: SurgeryBase

@@ -16,7 +16,7 @@ using Robust.Shared.Map;
 using Robust.Shared.Network;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
-using Content.Shared._WF.RMCCore.Actions; // WOLFGATE(RMCCore)
+using Content.Shared._WG.RMCCore.Actions; // WOLFGATE(RMCCore)
 
 namespace Content.Shared.Actions;
 
@@ -85,13 +85,13 @@ public abstract partial class SharedActionsSystem : EntitySystem
         Dirty(uid, component);
     }
 
-    private void OnActionShutdown(EntityUid uid, BaseActionComponent component, ComponentShutdown args)
+    private void OnActionShutdown(EntityUid uid, BaseActionComponent component, ref ComponentShutdown args) // WOLFGATE(EngineCompat): engine v297 raises ComponentShutdown by-ref
     {
         if (component.AttachedEntity != null && !TerminatingOrDeleted(component.AttachedEntity.Value))
             RemoveAction(component.AttachedEntity.Value, uid, action: component);
     }
 
-    private void OnShutdown(EntityUid uid, ActionsComponent component, ComponentShutdown args)
+    private void OnShutdown(EntityUid uid, ActionsComponent component, ref ComponentShutdown args) // WOLFGATE(EngineCompat): engine v297 raises ComponentShutdown by-ref
     {
         foreach (var act in component.Actions)
         {

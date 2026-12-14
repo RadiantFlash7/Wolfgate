@@ -45,12 +45,12 @@
   - WeaponRifleVympelRogue
   - WeaponSubMachineGunC20rRogue
   - WeaponRevolverPythonRogue
-#  - WeaponRifleM90Rogue
+  - WeaponRifleM90Rogue # WOLFGATE: its tech disk promised it, but the lathes never listed it
 #  - WeaponSubMachineGunAtreidesRogue
   - WeaponLauncherPanzeroRogue
-#  - WeaponShotgunBulldogRogue
-#  - WeaponSniperHristovRogue
-#  - WeaponSubMachineGunMla73Rogue
+  - WeaponShotgunBulldogRogue # WOLFGATE: its tech disk promised it, but the lathes never listed it
+  - WeaponSniperHristovRogue # WOLFGATE: its tech disk promised it, but the lathes never listed it
+  - WeaponSubMachineGunMla73Rogue # WOLFGATE: its tech disk promised it, but the lathes never listed it
 #  - WeaponDEWBasilisk
   - WeaponShotgunSultanPulsar
 #  - WeaponLightMachineGunL6Rogue
@@ -65,7 +65,9 @@
   - ShipVoucherPdvT2Recipe
   - ShipVoucherKortikT3Recipe
   - ShipVoucherEuropaT3Recipe
+  - WGShipVoucherPdvT3Recipe # WOLFGATE(FactionBalance): generic T3 voucher
   - ShipVoucherSaturnRecipe
+  - WGShipVoucherFoxtrotIIRecipe # WOLFGATE(Shipyard): Foxtrot-II voucher
   - SnakeletVoucherRogue
   - InertiaVoucherRogue
   - MockVoucherRogue

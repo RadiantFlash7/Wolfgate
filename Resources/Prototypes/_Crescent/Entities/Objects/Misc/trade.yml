@@ -8,6 +8,7 @@
     noRot: true
   - type: Sprite # Mono
     sprite: _Mono/Objects/TradeGoods/trade.rsi
+    noRot: true # WOLFGATE(Tugs): drawn upright like other crates, not turned sideways on a towed trolley
   - type: InteractionOutline
   - type: Physics
   - type: Fixtures
@@ -47,6 +48,6 @@
   - type: PassiveThermalSignature # Mono
     signature: 15000
   # WOLFGATE(TradeGoods): chutes check where a crate was made
-  - type: WFTradeOrigin
+  - type: WGTradeOrigin
   # WOLFGATE(CargoLoad): trade crates weigh down the ship carrying them
-  - type: WFCargoMass
+  - type: WGCargoMass

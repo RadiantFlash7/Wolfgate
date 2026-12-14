@@ -16,9 +16,9 @@ using Content.Shared.Forensics;
 using Content.Shared.Forensics.Components;
 using Content.Shared.HealthExaminable;
 using Content.Shared._Onyx.Wounds; // WOLFGATE(Wolfmed): Wolfmed wound hosts own their own bleeding.
-using Content.Server._WF.Wolfmed.Consciousness; // WOLFGATE(Wolfmed): CONSC
-using Content.Server._WF.BloodColour; // WOLFGATE(BloodColour)
-using Content.Shared._WF.BloodColour; // WOLFGATE(BloodColour)
+using Content.Server._WG.Wolfmed.Consciousness; // WOLFGATE(Wolfmed): CONSC
+using Content.Server._WG.BloodColour; // WOLFGATE(BloodColour)
+using Content.Shared._WG.BloodColour; // WOLFGATE(BloodColour)
 using Content.Shared.Mobs.Systems;
 using Content.Shared.Popups;
 using Content.Shared.Rejuvenate;
@@ -33,9 +33,10 @@ namespace Content.Server.Body.Systems;
 public sealed partial class BloodstreamSystem : EntitySystem
 {
     [Dependency] private IGameTiming _gameTiming = default!;
+    [Dependency] private Content.Server._WG.Dormancy.WGDormancySystem _wgDormancy = default!; // WOLFGATE(Dormancy): skips NPC bodies nobody is near
     [Dependency] private IPrototypeManager _prototypeManager = default!;
     [Dependency] private IRobustRandom _robustRandom = default!;
-    [Dependency] private Content.Shared._WF.Wolfmed.Wounds.WolfmedBleedGateSystem _wfBleedGate = default!; // WOLFGATE(Wolfmed)
+    [Dependency] private Content.Shared._WG.Wolfmed.Wounds.WolfmedBleedGateSystem _wgBleedGate = default!; // WOLFGATE(Wolfmed)
     [Dependency] private AudioSystem _audio = default!;
     [Dependency] private DamageableSystem _damageableSystem = default!;
     [Dependency] private PopupSystem _popupSystem = default!;
@@ -47,8 +48,9 @@ public sealed partial class BloodstreamSystem : EntitySystem
     [Dependency] private AlertsSystem _alertsSystem = default!;
     [Dependency] private ForensicsSystem _forensicsSystem = default!;
     [Dependency] private WolfmedConsciousnessSystem _wolfmedConsciousness = default!; // WOLFGATE(Wolfmed): CONSC
-    [Dependency] private WFBloodColourSystem _wfBloodColour = default!; // WOLFGATE(BloodColour)
-    [Dependency] private Content.Server._WF.Wolfmed.Life.WolfmedLifeSystem _wolfmedLife = default!; // WOLFGATE(Wolfmed): M3
+    [Dependency] private WGBloodColourSystem _wgBloodColour = default!; // WOLFGATE(BloodColour)
+    [Dependency] private Content.Server._WG.Wolfmed.Life.WolfmedLifeSystem _wolfmedLife = default!; // WOLFGATE(Wolfmed): M3
+    [Dependency] private Content.Server._WG.BloodChemistry.WGBloodChemistrySystem _wgBloodChemistry = default!; // WOLFGATE(BloodChemistry): natural blood routes
 
     public override void Initialize()
     {
@@ -81,6 +83,14 @@ public sealed partial class BloodstreamSystem : EntitySystem
     {
         if (args.Cancelled)
             return;
+
+        // WOLFGATE(Wolfmed) START: salted food and water must not form saline
+        if (Content.Server._WG.Wolfmed.Medical.WolfmedOralAbsorptionSystem.BlockedInBody(args.Reaction))
+        {
+            args.Cancelled = true;
+            return;
+        }
+        // WOLFGATE END
 
         foreach (var effect in args.Reaction.Effects)
         {
@@ -125,15 +135,19 @@ public sealed partial class BloodstreamSystem : EntitySystem
                 continue;
 
             bloodstream.NextUpdate += bloodstream.UpdateInterval;
+            if (_wgDormancy.BodySleeps(uid)) continue; // WOLFGATE(Dormancy): an NPC body no player is near on a planet skips its upkeep
 
             if (!_solutionContainerSystem.ResolveSolution(uid, bloodstream.BloodSolutionName, ref bloodstream.BloodSolution, out var bloodSolution))
                 continue;
 
             // Adds blood to their blood level if it is below the maximum; Blood regeneration. Must be alive.
-            if (bloodSolution.Volume < bloodSolution.MaxVolume && !_mobStateSystem.IsDead(uid))
+            // WOLFGATE(MeridianTraits): a hemophage's blood only comes back by feeding
+            if (bloodSolution.Volume < bloodSolution.MaxVolume && !_mobStateSystem.IsDead(uid)
+                && !HasComp<Content.Shared._WG.MeridianTraits.Hemophage.WGHemophageComponent>(uid))
             {
                 // WOLFGATE(Wolfmed): M3: an impaired heart regenerates at its band's factor (plan §8); 1 everywhere else.
                 TryModifyBloodLevel(uid, bloodstream.BloodRefreshAmount * _wolfmedLife.BloodRegenFactor(uid), bloodstream);
+                _wgBloodChemistry.NaturalRegen(uid, bloodstream); // WOLFGATE(BloodChemistry): the body's chemistry adds its natural route
             }
 
             // Removes blood from the bloodstream based on bleed amount (bleed rate)
@@ -175,16 +189,25 @@ public sealed partial class BloodstreamSystem : EntitySystem
             else if (!_mobStateSystem.IsDead(uid))
             {
                 // If they're healthy, we'll try and heal some bloodloss instead.
+                // WOLFGATE(Wolfmed) START: skip the damage pipeline when there is no bloodloss to heal.
+                var wgBloodHeal = bloodstream.BloodlossHealDamage * bloodPercentage;
+                if (Content.Server._WG.Wolfmed.Damage.WolfmedHealCheck.WouldHeal(CompOrNull<DamageableComponent>(uid), wgBloodHeal))
+                // WOLFGATE END
                 _damageableSystem.TryChangeDamage(
                     uid,
-                    bloodstream.BloodlossHealDamage * bloodPercentage,
+                    wgBloodHeal, // WOLFGATE(Wolfmed): was BloodlossHealDamage * bloodPercentage, computed above.
                     ignoreResistances: true, interruptsDoAfters: false);
 
+                // WOLFGATE(Wolfmed) START: nothing to remove when low blood added no drunk or stutter time.
+                if (bloodstream.StatusTime > TimeSpan.Zero)
+                {
+                // WOLFGATE END
                 // Remove the drunk effect when healthy. Should only remove the amount of drunk and stutter added by low blood level
                 _drunkSystem.TryRemoveDrunkenessTime(uid, bloodstream.StatusTime.TotalSeconds);
                 _stutteringSystem.DoRemoveStutterTime(uid, bloodstream.StatusTime.TotalSeconds);
                 // Reset the drunk and stutter time to zero
                 bloodstream.StatusTime = TimeSpan.Zero;
+                } // WOLFGATE(Wolfmed)
             }
         }
     }
@@ -244,7 +267,7 @@ public sealed partial class BloodstreamSystem : EntitySystem
         var oldBleedAmount = ent.Comp.BleedAmount;
         var total = bloodloss.GetTotal();
         var totalFloat = total.Float();
-        if (totalFloat > 0 && !_wfBleedGate.CanStartBleeding(ent)) // WOLFGATE(Wolfmed): the body or its gear refused the bleed; cautery still works.
+        if (totalFloat > 0 && !_wgBleedGate.CanStartBleeding(ent)) // WOLFGATE(Wolfmed): the body or its gear refused the bleed; cautery still works.
             return;
 
         TryModifyBleedAmount(ent, totalFloat, ent);
@@ -388,6 +411,11 @@ public sealed partial class BloodstreamSystem : EntitySystem
             return false;
         }
 
+        // WOLFGATE(Moyo) START: a Moyo makes its own deep-blue at a flat rate (WGMoyoDeepBlueSystem) and takes none from outside
+        if (amount > 0 && HasComp<Content.Server._WG.Moyo.WGMoyoDeepBlueComponent>(uid))
+            return false;
+        // WOLFGATE END
+
         if (amount >= 0)
             return _solutionContainerSystem.TryAddReagent(component.BloodSolution.Value, component.BloodReagent, amount, null, GetEntityBloodData(uid));
 
@@ -525,7 +553,7 @@ public sealed partial class BloodstreamSystem : EntitySystem
             foreach (var reagent in bloodSolution.Contents)
             {
                 List<ReagentData> reagentData = reagent.Reagent.EnsureReagentData();
-                reagentData.RemoveAll(x => x is DnaData || x is WFBloodColourData); // WOLFGATE(BloodColour): was x is DnaData, both are re-added below
+                reagentData.RemoveAll(x => x is DnaData || x is WGBloodColourData); // WOLFGATE(BloodColour): was x is DnaData, both are re-added below
                 reagentData.AddRange(GetEntityBloodData(entity.Owner));
             }
         }
@@ -548,7 +576,7 @@ public sealed partial class BloodstreamSystem : EntitySystem
         }
 
         bloodData.Add(dnaData);
-        _wfBloodColour.AddBloodData(uid, bloodData); // WOLFGATE(BloodColour): the profile's blood colour rides on the blood
+        _wgBloodColour.AddBloodData(uid, bloodData); // WOLFGATE(BloodColour): the profile's blood colour rides on the blood
 
         return bloodData;
     }

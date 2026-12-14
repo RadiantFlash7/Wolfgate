@@ -37,6 +37,8 @@ public partial class SharedBodySystem
     private readonly string[] _severingDamageTypes = { "Slash", "Piercing", "Blunt" };
     private const double IntegrityJobTime = 0.005;
     private readonly JobQueue _integrityJobQueue = new(IntegrityJobTime);
+    private const float IntegrityScanInterval = 1f; // WOLFGATE(Wolfmed): part self-heal scan cadence.
+    private float _integrityAccumulator; // WOLFGATE(Wolfmed)
     public sealed class IntegrityJob : Job<object>
     {
         private readonly SharedBodySystem _self;
@@ -97,16 +99,33 @@ public partial class SharedBodySystem
         if (!_timing.IsFirstTimePredicted)
             return;
 
+        // WOLFGATE(Wolfmed) START: scan parts once per second with the accumulated time, skipping parts that never heal.
+        _integrityAccumulator += frameTime;
+        if (_integrityAccumulator < IntegrityScanInterval)
+            return;
+
+        var elapsed = _integrityAccumulator;
+        _integrityAccumulator = 0f;
+        // WOLFGATE END
+
         using var query = EntityQueryEnumerator<BodyPartComponent>();
         while (query.MoveNext(out var ent, out var part))
         {
-            part.HealingTimer += frameTime;
+            // WOLFGATE(Wolfmed) START: only Targeting bodies that are not wound hosts self-heal parts.
+            if (part.Body is not { } body
+                || _queryWoundHost.HasComp(body)
+                || !_queryTargeting.HasComp(body))
+                continue;
+
+            part.HealingTimer += elapsed;
+            // part.HealingTimer += frameTime;
+            // WOLFGATE END
 
             if (part.HealingTimer >= part.HealingTime)
             {
                 part.HealingTimer = 0;
-                // WOLFGATE(Wolfmed) START: GUARD C, do not burn the job queue on wound hosts.
-                if (_queryWoundHost.HasComp(part.Body))
+                // WOLFGATE(Wolfmed) START: GUARD C, do not burn the job queue on wound hosts or dead bodies.
+                if (_mobState.IsDead(body))
                     continue;
                 // WOLFGATE END
                 _integrityJobQueue.EnqueueJob(new IntegrityJob(this, (ent, part), IntegrityJobTime));
@@ -308,18 +327,24 @@ public partial class SharedBodySystem
         var integrity = damageable.TotalDamage;
         // WOLFGATE(Wolfmed): playtest 2: burns never switch a wound host's limb off; its wounds slow it instead.
         var enableIntegrity = _queryWoundHost.HasComp(partEnt.Comp.Body)
-            ? Content.Shared._WF.Wolfmed.Consciousness.WolfmedLimbIntegrity.ForEnable(damageable, Prototypes)
+            ? Content.Shared._WG.Wolfmed.Consciousness.WolfmedLimbIntegrity.ForEnable(damageable, Prototypes)
             : integrity;
+        // WOLFGATE(Wolfmed) START: a wound host's limb switches off at a share of its own max damage
+        var disableLine = partEnt.Comp.IntegrityThresholds[TargetIntegrity.CriticallyWounded];
+        var enableLine = partEnt.Comp.IntegrityThresholds[partEnt.Comp.EnableIntegrity];
+        if (_queryWoundHost.HasComp(partEnt.Comp.Body))
+            Content.Shared._WG.Wolfmed.Consciousness.WolfmedLimbIntegrity.ScaleLines(EntityManager, partEnt, ref disableLine, ref enableLine);
+        // WOLFGATE END
 
         // KILL the body part
-        if (partEnt.Comp.Enabled && enableIntegrity >= partEnt.Comp.IntegrityThresholds[TargetIntegrity.CriticallyWounded]) // WOLFGATE(Wolfmed): playtest 2
+        if (partEnt.Comp.Enabled && enableIntegrity >= disableLine) // WOLFGATE(Wolfmed): playtest 2, scaled line
         {
             var ev = new BodyPartEnableChangedEvent(false);
             RaiseLocalEvent(partEnt, ref ev);
         }
 
         // LIVE the body part
-        if (!partEnt.Comp.Enabled && enableIntegrity <= partEnt.Comp.IntegrityThresholds[partEnt.Comp.EnableIntegrity] && !severed) // WOLFGATE(Wolfmed): playtest 2
+        if (!partEnt.Comp.Enabled && enableIntegrity <= enableLine && !severed) // WOLFGATE(Wolfmed): playtest 2, scaled line
         {
             var ev = new BodyPartEnableChangedEvent(true);
             RaiseLocalEvent(partEnt, ref ev);
@@ -340,6 +365,9 @@ public partial class SharedBodySystem
 
                 Dirty(partEnt.Comp.Body.Value, targeting);
             }
+
+            WgShowZones(partEnt, targeting, severed); // WOLFGATE(LimbTargeting): the worst of the limbs sharing a zone
+
             // Revival events are handled by the server, so we end up being locked to a network event.
             // I hope you like the _net.IsServer, Remuchi :)
             if (_net.IsServer)
@@ -372,6 +400,7 @@ public partial class SharedBodySystem
 
         // Hardcoded shitcode for Groin :)
         result[TargetBodyPart.Groin] = result[TargetBodyPart.Torso];
+        WgShareZones(entityUid, result); // WOLFGATE(LimbTargeting): the worst of the limbs sharing a zone
 
         return result;
     }

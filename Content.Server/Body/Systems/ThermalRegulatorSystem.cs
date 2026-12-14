@@ -11,6 +11,7 @@ namespace Content.Server.Body.Systems;
 public sealed partial class ThermalRegulatorSystem : EntitySystem
 {
     [Dependency] private IGameTiming _gameTiming = default!;
+    [Dependency] private Content.Server._WG.Dormancy.WGDormancySystem _wgDormancy = default!; // WOLFGATE(Dormancy): skips NPC bodies nobody is near
     [Dependency] private TemperatureSystem _tempSys = default!;
     [Dependency] private ActionBlockerSystem _actionBlockerSys = default!;
 
@@ -34,6 +35,10 @@ public sealed partial class ThermalRegulatorSystem : EntitySystem
 
     public override void Update(float frameTime)
     {
+        // WOLFGATE(Performance): every third tick, as finding what's due walks them all and the timer keeps the rate
+        if (_gameTiming.CurTick.Value % 3 != 0)
+            return;
+
         var query = EntityQueryEnumerator<ThermalRegulatorComponent>();
         while (query.MoveNext(out var uid, out var regulator))
         {
@@ -41,6 +46,7 @@ public sealed partial class ThermalRegulatorSystem : EntitySystem
                 continue;
 
             regulator.NextUpdate += regulator.UpdateInterval;
+            if (_wgDormancy.BodySleeps(uid)) continue; // WOLFGATE(Dormancy): an NPC body no player is near on a planet skips its upkeep
             ProcessThermalRegulation((uid, regulator));
         }
     }

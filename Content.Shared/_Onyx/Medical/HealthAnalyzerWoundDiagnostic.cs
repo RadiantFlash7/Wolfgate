@@ -1,8 +1,8 @@
 using Content.Shared._Shitmed.Targeting; // WOLFGATE(Wolfmed): D10 keeps TargetBodyPart under _Shitmed; Onyx's _Onyx.Targeting copy is not ported.
 using Content.Shared._Onyx.Wounds;
-using Content.Shared._WF.Wolfmed.Wounds; // WOLFGATE(Wolfmed): W5
-using Content.Shared._WF.Wolfmed.Reagents; // WOLFGATE(Wolfmed): CONSC
-using Content.Shared._WF.Wolfmed.Life; // WOLFGATE(Wolfmed): M1a: the vitals block
+using Content.Shared._WG.Wolfmed.Wounds; // WOLFGATE(Wolfmed): W5
+using Content.Shared._WG.Wolfmed.Reagents; // WOLFGATE(Wolfmed): CONSC
+using Content.Shared._WG.Wolfmed.Life; // WOLFGATE(Wolfmed): M1a: the vitals block
 using Content.Shared.FixedPoint;
 using Robust.Shared.Serialization;
 
@@ -75,6 +75,14 @@ public enum HealthAnalyzerClottingPhase : byte
 public sealed class HealthAnalyzerWoundDiagnostics
 {
     public readonly Dictionary<TargetBodyPart, HealthAnalyzerWoundDiagnostic> Parts;
+
+    // WOLFGATE(LimbTargeting) START: a custom body can have several limbs in one zone, and tails
+    /// <summary>A custom body's limbs with findings, each by itself; null for any other body.</summary>
+    public List<Content.Shared._WG.LimbTargeting.WGLimbDiagnostic>? Limbs;
+
+    /// <summary>The patient has a tail, so the groin is a zone of its own.</summary>
+    public bool Tailed;
+    // WOLFGATE END
 
     // WOLFGATE(Wolfmed) START: W5, CONSC, BRAIN and M1a body-level readouts beside the parts.
     /// <summary>WOLFGATE (W5): systemic infection, 0 to 100. Body-level, so it sits beside the parts.</summary>

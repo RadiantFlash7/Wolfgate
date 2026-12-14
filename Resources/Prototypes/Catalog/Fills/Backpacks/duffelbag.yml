@@ -6,6 +6,9 @@
   components:
   - type: StorageFill
     contents:
+      - id: Bonesetter # WOLFGATE(Wolfmed): stock surgical duffels for fracture care and anesthesia
+      - id: ClothingHandsGlovesNitrile # WOLFGATE(Wolfmed): stock surgical duffels for fracture care and anesthesia
+      - id: ClothingMaskBreath # WOLFGATE(Wolfmed): stock surgical duffels for fracture care and anesthesia
       - id: Hemostat
       - id: SawElectric # Shitmed Change
       - id: Drill
@@ -13,7 +16,7 @@
       - id: Retractor
       - id: Scalpel
       - id: BoneGel # Shitmed Change
-      - id: WFWolfmedSkinGraft # WOLFGATE(Wolfmed): W4: the graft step's tool, beside the bone gel it mirrors.
+      - id: WGWolfmedSkinGraft # WOLFGATE(Wolfmed): W4: the graft step's tool, beside the bone gel it mirrors.
       - id: NitrousOxideTankFilled # Mono
 
 - type: entity
@@ -24,6 +27,8 @@
   components:
   - type: StorageFill
     contents:
+      - id: Bonesetter # WOLFGATE(Wolfmed): stock surgical duffels for fracture care and anesthesia
+      - id: ClothingMaskBreath # WOLFGATE(Wolfmed): stock surgical duffels for fracture care and anesthesia
       - id: Hemostat
       - id: SawAdvanced
       - id: Drill
@@ -33,6 +38,7 @@
       - id: ClothingHandsGlovesNitrile
       - id: EmergencyRollerBedSpawnFolded
       - id: BoneGel # Shitmed Change
+      - id: WGWolfmedSkinGraft # WOLFGATE(Wolfmed): advanced surgical duffels probably should also have a skin graft
       - id: NitrousOxideTankFilled # Mono
 
 - type: entity

@@ -233,10 +233,11 @@ namespace Content.Server.Communications
         {
             var maxLength = _cfg.GetCVar(CCVars.ChatMaxAnnouncementLength);
             var msg = SharedChatSystem.SanitizeAnnouncement(message.Message, maxLength);
+            msg = Content.Shared._WG.Lattice.WGWrittenTextEvent.Apply(EntityManager, message.Actor, msg); // WOLFGATE(Lattice): the Coda can't be written down either
             var author = Loc.GetString("comms-console-announcement-unknown-sender");
             if (message.Actor is { Valid: true } mob)
             {
-                if (!CanAnnounce(comp))
+                if (!CanAnnounce(comp) && !EntityManager.System<Content.Server._WG.AdminCooldowns.WGAdminCooldownSystem>().Skips(mob)) // WOLFGATE(AdminCooldowns): admins skip the announcement cooldown
                 {
                     return;
                 }
@@ -251,6 +252,15 @@ namespace Content.Server.Communications
                 RaiseLocalEvent(tryGetIdentityShortInfoEvent);
                 author = tryGetIdentityShortInfoEvent.Title;
             }
+
+            // WOLFGATE(PlanetComms) START: a global console on a world with no mass transceiver up has no uplink
+            if (comp.Global && !EntityManager.System<Content.Server._WG.PlanetComms.WGPlanetCommsSystem>().IsCommsUp(uid))
+            {
+                if (message.Actor is { Valid: true } wgActor)
+                    _popupSystem.PopupEntity(Loc.GetString("wg-planet-comms-no-uplink"), uid, wgActor, PopupType.MediumCaution);
+                return;
+            }
+            // WOLFGATE END
 
             comp.AnnouncementCooldownRemaining = comp.Delay;
             UpdateCommsConsoleInterface(uid, comp);

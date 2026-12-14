@@ -13,8 +13,8 @@ using Content.Server.Discord.DiscordLink;
 using Content.Server.GameTicking;
 using Content.Server.Players.RateLimiting;
 using Content.Server.Preferences.Managers;
-using Content.Shared._WF.AHelpResolve; // WOLFGATE(AHelpResolve)
-using Content.Shared._WF.EventStaff; // WOLFGATE(EventStaff)
+using Content.Shared._WG.AHelpResolve; // WOLFGATE(AHelpResolve)
+using Content.Shared._WG.EventStaff; // WOLFGATE(EventStaff)
 using Content.Shared.Administration;
 using Content.Shared.CCVar;
 using Content.Shared.GameTicking;
@@ -115,12 +115,14 @@ namespace Content.Server.Administration.Systems
             SubscribeLocalEvent<GameRunLevelChangedEvent>(OnGameRunLevelChanged);
             SubscribeNetworkEvent<BwoinkClientTypingUpdated>(OnClientTypingUpdated);
             SubscribeNetworkEvent<AHelpResolveMessage>(OnAHelpResolve); // WOLFGATE(AHelpResolve): resolve button
+            WgInitializeHistory(); // WOLFGATE(AHelpResolve): ahelp history replayed on connect
             // WOLFGATE(EventStaff) START: ahelp categories reset with the round
             SubscribeLocalEvent<RoundRestartCleanupEvent>(_ =>
             {
                 _activeConversations.Clear();
                 _ahelpCategories.Clear();
                 _claimedAHelps.Clear(); // WOLFGATE(AHelpResolve): claims reset with the round
+                WgClearHistory(); // WOLFGATE(AHelpResolve): and so does the ahelp history
             });
             // SubscribeLocalEvent<RoundRestartCleanupEvent>(_ => _activeConversations.Clear());
             // WOLFGATE END
@@ -174,6 +176,9 @@ namespace Content.Server.Administration.Systems
 
         private async void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e)
         {
+            if (e.NewStatus == SessionStatus.Disconnected) // WOLFGATE(AHelpResolve): the next connection gets the history again
+                WgForgetReplay(e.Session.UserId);
+
             if (e.NewStatus == SessionStatus.Disconnected)
             {
                 if (_activeConversations.TryGetValue(e.Session.UserId, out var lastMessageTime))
@@ -217,6 +222,7 @@ namespace Content.Server.Administration.Systems
                 return;
 
             RaiseNetworkEvent(new BwoinkDiscordRelayUpdated(!string.IsNullOrWhiteSpace(_webhookUrl)), e.Session);
+            WgReplayPlayerHistory(e.Session); // WOLFGATE(AHelpResolve): a rejoining player sees their ahelp again
         }
 
         private void NotifyAdmins(ICommonSession session, string message, PlayerStatusType statusType)
@@ -266,7 +272,8 @@ namespace Content.Server.Administration.Systems
                 trueSender: SystemUserId,
                 text: inGameMessage,
                 sentAt: DateTime.Now,
-                playSound: false
+                playSound: false,
+                wgSystem: true // WOLFGATE(AHelpTickets): a connect notice, not activity
             );
 
             var admins = GetTargetAdmins(GetAHelpCategory(session.UserId)); // WOLFGATE(EventStaff): gameplay ahelps reach event staff
@@ -296,15 +303,18 @@ namespace Content.Server.Administration.Systems
 
             // Send to Discord chat link (thread-based integration)
             // Fire and forget - don't block the main thread
-            _ = Task.Run(async () =>
-            {
-                var lookup = await _playerLocator.LookupIdAsync(session.UserId);
-                var playerName = lookup?.Username ?? "Unknown";
-                var roundId = _gameTicker.RoundId;
-                var characterName = _minds.GetCharacterName(session.UserId);
-                var discordMessage = $"{session.Name} {message}";
-                _discordChatLink.SendAhelpMessage(session.UserId, playerName, "System", discordMessage, true, roundId, characterName);
-            });
+            // WOLFGATE(AHelpTickets) START: awaited on the main thread; Task.Run read minds, the round id and the database off it
+            _ = WGRelayToThread(session.UserId, "System", $"{session.Name} {message}", true);
+            // _ = Task.Run(async () =>
+            // {
+            //     var lookup = await _playerLocator.LookupIdAsync(session.UserId);
+            //     var playerName = lookup?.Username ?? "Unknown";
+            //     var roundId = _gameTicker.RoundId;
+            //     var characterName = _minds.GetCharacterName(session.UserId);
+            //     var discordMessage = $"{session.Name} {message}";
+            //     _discordChatLink.SendAhelpMessage(session.UserId, playerName, "System", discordMessage, true, roundId, characterName);
+            // });
+            // WOLFGATE END
         }
 
         private void OnGameRunLevelChanged(GameRunLevelChangedEvent args)
@@ -324,7 +334,9 @@ namespace Content.Server.Administration.Systems
             {
                 var id = interaction.Id;
                 if (id == null)
-                    return;
+                    // WOLFGATE: one embed without an id stopped the rest being kept
+                    continue;
+                    // return;
 
                 _oldMessageIds[user] = id;
             }
@@ -715,7 +727,7 @@ namespace Content.Server.Administration.Systems
                 return;
             }
 
-            if (_rateLimit.CountAction(eventArgs.SenderSession, RateLimitKey) != RateLimitStatus.Allowed)
+            if (senderAdmin == null && _rateLimit.CountAction(eventArgs.SenderSession, RateLimitKey) != RateLimitStatus.Allowed) // WOLFGATE: admins aren't rate limited in ahelps
                 return;
 
             // WOLFGATE(EventStaff) START: the player's latest message sets the category
@@ -806,6 +818,8 @@ namespace Content.Server.Administration.Systems
             var msg = new BwoinkTextMessage(message.UserId, senderId, bwoinkText, playSound: playSound, adminOnly: message.AdminOnly, category: category); // WOLFGATE(EventStaff)
 
             LogBwoink(msg);
+            WgRecordHistory(message.UserId, adminMsg, message.AdminOnly || _overrideClientName != string.Empty ? null : msg); // WOLFGATE(AHelpResolve): kept for replay on connect
+            WGTicketLine(message, senderId, senderName, fromWebhook); // WOLFGATE(AHelpTickets): every line goes to its ticket
 
             var admins = GetTargetAdmins(category); // WOLFGATE(EventStaff): gameplay ahelps reach event staff
 
@@ -905,14 +919,17 @@ namespace Content.Server.Administration.Systems
             if (sendWebhook && !fromWebhook)
             {
                 // Fire and forget - don't block the main thread
-                _ = Task.Run(async () =>
-                {
-                    var lookup = await _playerLocator.LookupIdAsync(message.UserId);
-                    var playerName = lookup?.Username ?? "Unknown";
-                    var roundId = _gameTicker.RoundId;
-                    var characterName = _minds.GetCharacterName(message.UserId);
-                    _discordChatLink.SendAhelpMessage(message.UserId, playerName, senderName, $"{CategoryTag(category)} {message.Text}", message.AdminOnly, roundId, characterName); // WOLFGATE(EventStaff): tag the category
-                });
+                // WOLFGATE(AHelpTickets) START: awaited on the main thread; Task.Run read minds, the round id and the database off it
+                _ = WGRelayToThread(message.UserId, senderName, $"{CategoryTag(category)} {message.Text}", message.AdminOnly);
+                // _ = Task.Run(async () =>
+                // {
+                //     var lookup = await _playerLocator.LookupIdAsync(message.UserId);
+                //     var playerName = lookup?.Username ?? "Unknown";
+                //     var roundId = _gameTicker.RoundId;
+                //     var characterName = _minds.GetCharacterName(message.UserId);
+                //     _discordChatLink.SendAhelpMessage(message.UserId, playerName, senderName, $"{CategoryTag(category)} {message.Text}", message.AdminOnly, roundId, characterName); // WOLFGATE(EventStaff): tag the category
+                // });
+                // WOLFGATE END
             }
 
             if (admins.Count != 0 || sendsWebhook)
@@ -922,7 +939,7 @@ namespace Content.Server.Administration.Systems
             if (senderChannel != null)
             {
                 var systemText = Loc.GetString("bwoink-system-starmute-message-no-other-users");
-                var starMuteMsg = new BwoinkTextMessage(message.UserId, SystemUserId, systemText);
+                var starMuteMsg = new BwoinkTextMessage(message.UserId, SystemUserId, systemText, wgSystem: true); // WOLFGATE(AHelpTickets): a notice, not activity
                 RaiseNetworkEvent(starMuteMsg, senderChannel);
             }
         }

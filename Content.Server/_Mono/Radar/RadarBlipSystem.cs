@@ -28,6 +28,7 @@ public sealed partial class RadarBlipSystem : EntitySystem
         base.Initialize();
         SubscribeNetworkEvent<RequestBlipsEvent>(OnBlipsRequested);
         SubscribeLocalEvent<RadarBlipComponent, ComponentShutdown>(OnBlipShutdown);
+        SubscribeLocalEvent<RadarBlipComponent, ComponentStartup>(WGOnBlipStartup); // WOLFGATE(Performance): new blips join the cached squares before the next sort
     }
 
     private void OnBlipsRequested(RequestBlipsEvent ev, EntitySessionEventArgs args)
@@ -36,6 +37,12 @@ public sealed partial class RadarBlipSystem : EntitySystem
             || !TryComp<RadarConsoleComponent>(radarUid, out var radar)
         )
             return;
+
+        WGNoteRequest(args.SenderSession); // WOLFGATE(Performance): removals go only to sessions that asked recently
+        // WOLFGATE(Performance) START: the server caps how often it answers one player; the client's throttle is not enforced
+        if (!WGTakeRequest(args.SenderSession))
+            return;
+        // WOLFGATE END
 
         var sourcesEv = new GetRadarSourcesEvent();
         RaiseLocalEvent(radarUid.Value, ref sourcesEv);
@@ -62,11 +69,14 @@ public sealed partial class RadarBlipSystem : EntitySystem
         _paletteIndex.Clear();
     }
 
-    private void OnBlipShutdown(EntityUid blipUid, RadarBlipComponent component, ComponentShutdown args)
+    private void OnBlipShutdown(EntityUid blipUid, RadarBlipComponent component, ref ComponentShutdown args) // WOLFGATE(EngineCompat): engine v297 raises ComponentShutdown by-ref
     {
         var netBlipUid = GetNetEntity(blipUid);
-        var removalEv = new BlipRemovalEvent(netBlipUid);
-        RaiseNetworkEvent(removalEv);
+        // WOLFGATE(Performance) START: send removals only to recent radar users, none during round cleanup
+        // var removalEv = new BlipRemovalEvent(netBlipUid);
+        // RaiseNetworkEvent(removalEv);
+        WGSendRemoval(netBlipUid);
+        // WOLFGATE END
     }
 
     private void AssembleBlipsReport(EntityUid uid, List<EntityUid> sources, RadarConsoleComponent? component = null)
@@ -77,16 +87,16 @@ public sealed partial class RadarBlipSystem : EntitySystem
         var radarXform = Transform(uid);
         var radarGrid = radarXform.GridUid;
         var radarMapId = radarXform.MapID;
+        WGBeginReport(); // WOLFGATE(Performance): missile arcs go only with blips this radar is sent
 
-        var blipQuery = EntityQueryEnumerator<RadarBlipComponent, TransformComponent, PhysicsComponent>();
-
-        while (blipQuery.MoveNext(out var blipUid, out var blip, out var blipXform, out var blipPhysics))
+        // WOLFGATE(Performance) START: radars share one walk of the blips per tick and skip the squares out of reach
+        // var blipQuery = EntityQueryEnumerator<RadarBlipComponent, TransformComponent, PhysicsComponent>();
+        foreach (var wgBlip in WGBlipsInReach(radarMapId, sources))
         {
-            if (!blip.Enabled
-                || blipXform.MapID != radarMapId
-                || !NearAnySources(_xform.GetWorldPosition(blipXform), sources, blip.MaxDistance)
-            )
+            var (_, blip, blipXform, _, _) = wgBlip;
+            if (blip.Deleted)
                 continue;
+        // WOLFGATE END
 
             var blipGrid = blipXform.GridUid;
 
@@ -95,6 +105,9 @@ public sealed partial class RadarBlipSystem : EntitySystem
             )
                 continue; // don't show this blip
 
+            // WOLFGATE(Performance) START: what is sent of a blip doesn't depend on who asks, so it is worked out once a tick
+            WGAddBlip(wgBlip);
+            /*
             var netBlipUid = GetNetEntity(blipUid);
 
             var blipVelocity = _physics.GetMapLinearVelocity(blipUid, blipPhysics, blipXform);
@@ -131,11 +144,16 @@ public sealed partial class RadarBlipSystem : EntitySystem
                             rotation,
                             configIdx,
                             gridConfigIdx));
+            */
+            // WOLFGATE END
         }
 
         var missileQuery = EntityQueryEnumerator<TargetSeekingComponent, RadarBlipComponent, TransformComponent>();
         while (missileQuery.MoveNext(out var missile, out var seeker, out var missileBlip, out var missileBlipXform))
         {
+            if (!_wgReported.Contains(missile)) // WOLFGATE(Performance): missile arcs go only with blips this radar is sent
+                continue; // WOLFGATE(Performance)
+
             var netMissileUid = GetNetEntity(missile);
             var missileArc = MathHelper.DegreesToRadians(seeker.ScanArc);
             if (seeker.ArcLines)
@@ -147,6 +165,9 @@ public sealed partial class RadarBlipSystem : EntitySystem
         var saclosQuery = EntityQueryEnumerator<TargetGuidedComponent, RadarBlipComponent, TransformComponent>();
         while (saclosQuery.MoveNext(out var missile, out var seeker, out var missileBlip, out var missileBlipXform))
         {
+            if (!_wgReported.Contains(missile)) // WOLFGATE(Performance): missile arcs go only with blips this radar is sent
+                continue; // WOLFGATE(Performance)
+
             var netMissileUid = GetNetEntity(missile);
             if (seeker.RadarLines)
                 _tempMissileCache.Add(new(netMissileUid,
@@ -186,14 +207,19 @@ public sealed partial class RadarBlipSystem : EntitySystem
         var radarXform = Transform(uid);
 
         var hitscanQuery = EntityQueryEnumerator<HitscanRadarComponent>();
+        WGNoteSources(sources); // WOLFGATE(Performance): source positions are taken once, not twice per hitscan
 
         while (hitscanQuery.MoveNext(out var hitscanUid, out var hitscan))
         {
             if (!hitscan.Enabled)
                 continue;
 
-            if (!NearAnySources(hitscan.StartPosition, sources, component.MaxRange) && NearAnySources(hitscan.EndPosition, sources, component.MaxRange))
+            // WOLFGATE(Performance) START: source positions are taken once, and only lines passing within range are sent
+            // The upstream test skipped only lines ending in range and sent every far one.
+            // if (!NearAnySources(hitscan.StartPosition, sources, component.MaxRange) && NearAnySources(hitscan.EndPosition, sources, component.MaxRange))
+            if (!WGLineInReach(hitscan.StartPosition, hitscan.EndPosition, _wgSourcePositions, component.MaxRange))
                 continue;
+            // WOLFGATE END
 
             _tempHitscansCache.Add(new(hitscan.StartPosition, hitscan.EndPosition, hitscan.LineThickness, hitscan.RadarColor));
         }

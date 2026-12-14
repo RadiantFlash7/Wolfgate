@@ -8,7 +8,7 @@ using Content.Shared.Movement.Systems;
 using Content.Shared.Shuttles.Components;
 using Content.Shared.Shuttles.Systems;
 using Content.Shared.Ghost; // Frontier
-using Content.Shared._WF.MappingMode; // WOLFGATE(MappingMode)
+using Content.Shared._WG.MappingMode; // WOLFGATE(MappingMode)
 using Prometheus;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Events;
@@ -26,16 +26,28 @@ public sealed partial class MoverController : SharedMoverController
         "physics_active_mover_count",
         "Amount of ActiveInputMovers being processed by MoverController");
 
+    // WOLFGATE(Performance) START: gauge of sleeping movers skipped
+    private static readonly Gauge WGIdleSkippedGauge = Metrics.CreateGauge(
+        "wg_physics_idle_mover_skipped",
+        "ActiveInputMovers skipped by MoverController for being asleep with no input");
+    // WOLFGATE END
+
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private ThrusterSystem _thruster = default!;
 
-    private Dictionary<EntityUid, (ShuttleComponent, List<(EntityUid, PilotComponent, InputMoverComponent, TransformComponent)>)> _shuttlePilots = new();
+    // WOLFGATE(Performance): HandleShuttlePilot no longer collects the pilots
+    // private Dictionary<EntityUid, (ShuttleComponent, List<(EntityUid, PilotComponent, InputMoverComponent, TransformComponent)>)> _shuttlePilots = new();
 
     [Dependency] private EntityQuery<ActiveInputMoverComponent> _activeQuery = default!;
+    [Dependency] private Content.Server._WG.Dormancy.WGDormancySystem _wgDormancy = default!; // WOLFGATE(Dormancy): skips movers at rest nobody is near
     [Dependency] private EntityQuery<DroneConsoleComponent> _droneQuery = default!;
     [Dependency] private EntityQuery<ShuttleComponent> _shuttleQuery = default!;
     [Dependency] private EntityQuery<GhostComponent> _ghostQuery = default!;
-    [Dependency] private EntityQuery<WFMappingObserverComponent> _wfMapperQuery = default!; // WOLFGATE(MappingMode)
+    [Dependency] private EntityQuery<WGMappingObserverComponent> _wgMapperQuery = default!; // WOLFGATE(MappingMode)
+    [Dependency] private EntityQuery<ActorComponent> _wgActorQuery = default!; // WOLFGATE(Performance): idle-mover skip
+    private int _wgIdleSkipped; // WOLFGATE(Performance): movers skipped this tick for being asleep with no input
+    private readonly List<ShuttleInput> _wgShuttleInputs = new(); // WOLFGATE(Performance): reused by HandleShuttleMovement
+    private readonly List<EntityUid> _wgLostPilots = new(); // WOLFGATE(Performance): reused by HandleShuttleMovement
 
     // Not needed for persistence; just used to save an alloc
     private readonly HashSet<EntityUid> _seenMovers = [];
@@ -56,6 +68,7 @@ public sealed partial class MoverController : SharedMoverController
         SubscribeLocalEvent<PilotComponent, GetShuttleInputsEvent>(OnPilotGetInputs); // Mono
 
         SubscribeLocalEvent<PilotedShuttleComponent, StartCollideEvent>(PilotedShuttleRelayEvent<StartCollideEvent>); // Mono
+        WGInitializeParking(); // WOLFGATE(Performance): idle movers leave the update list until woken
     }
 
     private void OnEntityPaused(Entity<ActiveInputMoverComponent> ent, ref EntityPausedEvent args)
@@ -163,6 +176,7 @@ public sealed partial class MoverController : SharedMoverController
             return;
 
         var input = GetPilotVelocityInput(entity.Comp);
+        WgFaceCursor(entity, args.ShuttleUid, args.FrameTime, ref input); // WOLFGATE(ShipFacing): the facing key turns the ship toward the cursor
         // don't slow down the ship if we're just looking at the console with zero input
         if (input.Brakes == 0f && input.Rotation == 0f && input.Strafe.LengthSquared() == 0f)
             return;
@@ -188,11 +202,13 @@ public sealed partial class MoverController : SharedMoverController
     public override void UpdateBeforeSolve(bool prediction, float frameTime)
     {
         base.UpdateBeforeSolve(prediction, frameTime);
+        WGWakeParked(); // WOLFGATE(Performance): woken movers rejoin before the walk
 
         // We use _seenMovers here as well as in UpdateMoverStatus—this means we
         // cannot have any events get fired while we use it in this while loop.
         _seenMovers.Clear();
         _moversToUpdate.Clear();
+        _wgIdleSkipped = 0; // WOLFGATE(Performance): reset idle-skip counter
 
         // Don't use EntityQueryEnumerator because admin ghosts have to move on
         // paused maps. Pausing movers is handled via ActiveInputMoverComponent.
@@ -201,9 +217,34 @@ public sealed partial class MoverController : SharedMoverController
         {
             // WOLFGATE(MappingMode) START: mapping observers move on their paused session maps like admin ghosts
             // if (IsPaused(uid) && !_ghostQuery.HasComp(uid)) // Frontier: Skip processing paused entities. Ghosts are excepted for mapping reasons
-            if (IsPaused(uid) && !_ghostQuery.HasComp(uid) && !_wfMapperQuery.HasComp(uid))
+            if (IsPaused(uid) && !_ghostQuery.HasComp(uid) && !_wgMapperQuery.HasComp(uid))
             // WOLFGATE END
                 continue; // Frontier
+
+            // WOLFGATE(Performance) START: a sleeping, input-less, player-less mover has nothing to move
+            if (activeComp.RelayedFrom == null
+                && WGIdleInput(moverComp)
+                && !_wgActorQuery.HasComp(uid)
+                && PhysicsQuery.TryComp(uid, out var wgBody)
+                && !wgBody.Awake)
+            {
+                _wgIdleSkipped++;
+                WGQueuePark(uid);
+                continue;
+            }
+
+            // A player at rest is skipped too, but stays on the list: turning the camera wakes nothing.
+            if (activeComp.RelayedFrom == null && WGTryRest((uid, moverComp)))
+            {
+                _wgIdleSkipped++;
+                continue;
+            }
+            // WOLFGATE END
+
+            // WOLFGATE(Dormancy) START: an NPC at rest with no input on planet ground no player is near has nothing to move
+            if (activeComp.RelayedFrom == null && moverComp.HeldMoveButtons == MoveButtons.None && _wgDormancy.MoverSleeps(uid))
+                continue;
+            // WOLFGATE END
 
             _seenRelayMovers.Clear(); // O(1) if already empty
             QueueRelaySources(activeComp.RelayedFrom);
@@ -214,6 +255,7 @@ public sealed partial class MoverController : SharedMoverController
         }
 
         ActiveMoverGauge.Set(_moversToUpdate.Count);
+        WGParkQueued(); // WOLFGATE(Performance): parks idle movers and sets the skipped gauge
 
         foreach (var ent in _moversToUpdate)
         {
@@ -397,7 +439,7 @@ public sealed partial class MoverController : SharedMoverController
     /// </summary>
     public float GetTorque(ShuttleComponent shuttle)
     {
-        return shuttle.AngularThrust * shuttle.AngularMultiplier;
+        return shuttle.AngularThrust * shuttle.AngularMultiplier * WgShieldTurnFactor(shuttle.Owner); // WOLFGATE(ShipShields): a raised shield field slows the turn
     }
 
     /// <summary>
@@ -445,7 +487,8 @@ public sealed partial class MoverController : SharedMoverController
             dir = dir - dirCompVel + scaledComp;
         }
 
-        return dir * shuttle.AccelerationMultiplier * WfAtmosphereManeuvering(xform.Owner); // WOLFGATE(Planets): planet lift and cargo load scale thrust
+        dir *= WgShieldThrustFactor(xform.Owner); // WOLFGATE(ShipShields): a raised shield field cuts linear thrust
+        return dir * shuttle.AccelerationMultiplier * WgAtmosphereManeuvering(xform.Owner); // WOLFGATE(Planets): planet lift and cargo load scale thrust
     }
 
     /// <summary>
@@ -476,12 +519,22 @@ public sealed partial class MoverController : SharedMoverController
     private void HandleShuttleMovement(float frameTime)
     {
         _shuttlePropulsion.Clear(); // WOLFGATE(TractorBeam)
-        var shuttleQuery = EntityQueryEnumerator<ShuttleComponent, PilotedShuttleComponent, PhysicsComponent>();
-        while (shuttleQuery.MoveNext(out var uid, out var shuttle, out var piloted, out var body))
+        // WOLFGATE(Performance) START: walk the piloted shuttles, not every grid's shuttle component, each physics step
+        // var shuttleQuery = EntityQueryEnumerator<ShuttleComponent, PilotedShuttleComponent, PhysicsComponent>();
+        // while (shuttleQuery.MoveNext(out var uid, out var shuttle, out var piloted, out var body))
+        var shuttleQuery = EntityQueryEnumerator<PilotedShuttleComponent, ShuttleComponent, PhysicsComponent>();
+        while (shuttleQuery.MoveNext(out var uid, out var piloted, out var shuttle, out var body))
+        // WOLFGATE END
         {
-            var inputs = new List<ShuttleInput>();
-            // query all our pilots for input
-            var toRemove = new List<EntityUid>();
+            // WOLFGATE(Performance) START: two lists were allocated per shuttle per tick
+            // var inputs = new List<ShuttleInput>();
+            // // query all our pilots for input
+            // var toRemove = new List<EntityUid>();
+            var inputs = _wgShuttleInputs;
+            inputs.Clear();
+            var toRemove = _wgLostPilots;
+            toRemove.Clear();
+            // WOLFGATE END
 
             var angularMul = 0f;
             var accelMul = 0f;
@@ -522,7 +575,9 @@ public sealed partial class MoverController : SharedMoverController
                 shuttle.AngularMultiplier = shuttle.AccelerationMultiplier = 1f;
                 continue;
             }
-            PhysicsSystem.SetSleepingAllowed(uid, body, false);
+            // WOLFGATE(Performance) START: set below, once the inputs are known; idle helms let the hull sleep
+            // PhysicsSystem.SetSleepingAllowed(uid, body, false);
+            // WOLFGATE END
 
             // get the averaged input from all controllers
             var linearInput = Vector2.Zero;
@@ -537,6 +592,10 @@ public sealed partial class MoverController : SharedMoverController
             linearInput /= count;
             angularInput /= count;
             brakeInput /= count;
+            // WOLFGATE(Performance) START: a hull whose pilots all give no input may sleep; thrust wakes it in ApplyForce
+            PhysicsSystem.SetSleepingAllowed(uid, body,
+                _wgIdleHelmSleep && linearInput == Vector2.Zero && angularInput == 0f && brakeInput == 0f);
+            // WOLFGATE END
 
             angularMul /= count;
             accelMul /= count;
@@ -704,7 +763,7 @@ public sealed partial class MoverController : SharedMoverController
 
                 if (angularBrakeInput > 0f && body.AngularVelocity != 0f)
                 {
-                    var torque = shuttle.AngularThrust * angularBrakeInput * (body.AngularVelocity > 0f ? -1f : 1f) * ShuttleComponent.BrakeCoefficient;
+                    var torque = shuttle.AngularThrust * angularBrakeInput * (body.AngularVelocity > 0f ? -1f : 1f) * ShuttleComponent.BrakeCoefficient * WgShieldTurnFactor(uid); // WOLFGATE(ShipShields): a raised shield field slows the turn brake too
                     var torqueMul = body.InvI * frameTime;
 
                     if (body.AngularVelocity > 0f)
@@ -743,7 +802,7 @@ public sealed partial class MoverController : SharedMoverController
                 var totalForce = GetDirectionThrust(linearInput, shuttle, body, xform);
 
                 // Won't just do cardinal directions.
-                foreach (var dir in ThrusterSystem.WFCardinalFlags) // WOLFGATE(Performance): Enum.GetValues allocated every tick per shuttle
+                foreach (var dir in ThrusterSystem.WGCardinalFlags) // WOLFGATE(Performance): Enum.GetValues allocated every tick per shuttle
                 {
                     // Brain no worky but I just want cardinals
                     switch (dir)
@@ -817,7 +876,8 @@ public sealed partial class MoverController : SharedMoverController
 
     private void HandleShuttlePilot(float frameTime)
     {
-        var newPilots = new Dictionary<EntityUid, (ShuttleComponent Shuttle, List<(EntityUid PilotUid, PilotComponent Pilot, InputMoverComponent Mover, TransformComponent ConsoleXform)>)>();
+        // WOLFGATE(Performance): a dictionary and lists were allocated each step only to call AddPilot
+        // var newPilots = new Dictionary<EntityUid, (ShuttleComponent Shuttle, List<(EntityUid PilotUid, PilotComponent Pilot, InputMoverComponent Mover, TransformComponent ConsoleXform)>)>();
 
         // We just mark off their movement and the shuttle itself does its own movement
         var activePilotQuery = EntityQueryEnumerator<PilotComponent, InputMoverComponent>();
@@ -839,27 +899,30 @@ public sealed partial class MoverController : SharedMoverController
                 !shuttleComponent.Enabled)
                 continue;
 
-            if (!newPilots.TryGetValue(gridId.Value, out var pilots))
-            {
-                pilots = (shuttleComponent, new List<(EntityUid, PilotComponent, InputMoverComponent, TransformComponent)>());
-                newPilots[gridId.Value] = pilots;
-            }
-
-            pilots.Item2.Add((uid, pilot, mover, xform));
+            // WOLFGATE(Performance) START: registered here instead of through a dictionary of lists
+            // if (!newPilots.TryGetValue(gridId.Value, out var pilots))
+            // {
+            //     pilots = (shuttleComponent, new List<(EntityUid, PilotComponent, InputMoverComponent, TransformComponent)>());
+            //     newPilots[gridId.Value] = pilots;
+            // }
+            //
+            // pilots.Item2.Add((uid, pilot, mover, xform));
+            AddPilot(gridId.Value, uid);
         }
 
-        _shuttlePilots = newPilots;
-
-
-        // Collate all of the linear / angular velocites for a shuttle
-        // then do the movement input once for it.
-        foreach (var (shuttleUid, (shuttle, pilots)) in _shuttlePilots)
-        {
-            foreach (var (pilotUid, _, _, _) in pilots)
-            {
-                AddPilot(shuttleUid, pilotUid);
-            }
-        }
+        // _shuttlePilots = newPilots;
+        //
+        //
+        // // Collate all of the linear / angular velocites for a shuttle
+        // // then do the movement input once for it.
+        // foreach (var (shuttleUid, (shuttle, pilots)) in _shuttlePilots)
+        // {
+        //     foreach (var (pilotUid, _, _, _) in pilots)
+        //     {
+        //         AddPilot(shuttleUid, pilotUid);
+        //     }
+        // }
+        // WOLFGATE END
     }
 
     /// <summary>

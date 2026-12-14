@@ -5,10 +5,10 @@
   description: A combat hardsuit adorned with signature markings of the Viper Group. The armor is remarkably flexible for the protection it offers.
   components:
   # WOLFGATE(ArmorSpecialization): trauma gel.
-  - type: WFWoundWard
-    examine: wf-armor-spec-trauma-gel-examine
+  - type: WGWoundWard
+    examine: wg-armor-spec-trauma-gel-examine
     blocks:
-    - WFWolfmedArterialBleedWound
+    - WGWolfmedArterialBleedWound
   - type: Sprite
     sprite: _Mono/Clothing/OuterClothing/Hardsuits/viper_group_standard.rsi
   - type: Item
@@ -56,11 +56,13 @@
   name: RIPPER mk.III viper hardsuit
   description: A combat medical hardsuit adorned with signature markings of the Viper Group. The armor features various reinforced plating in vital areas.
   components:
-  # WOLFGATE(ArmorSpecialization): tendon guards.
-  - type: WFWoundWard
-    examine: wf-armor-spec-tendon-ward-examine
+  # WOLFGATE(ArmorSpecialization): tendon guards, plasma reserve and steady hands.
+  - type: WGSteadyHands
+  - type: WGPlasmaReserve
+  - type: WGWoundWard
+    examine: wg-armor-spec-tendon-ward-examine
     blocks:
-    - WFWolfmedTendonCutWound
+    - WGWolfmedTendonCutWound
   - type: Sprite
     sprite: _Mono/Clothing/OuterClothing/Hardsuits/viper_group_medic.rsi
   - type: Item
@@ -109,7 +111,7 @@
   description: A heavy combat hardsuit adorned with signature markings of the Viper Group. The armor features reinforced plating and padding fitting for close encounters.
   components:
   # WOLFGATE(ArmorSpecialization): limb lock.
-  - type: WFLimbLock
+  - type: WGLimbLock
   - type: Sprite
     sprite: _Mono/Clothing/OuterClothing/Hardsuits/viper_group_juggernaut.rsi
   - type: Item
@@ -157,7 +159,7 @@
   parent: [ ClothingOuterHardsuitBase, MonoEnergyShieldClothing ]
   id: ClothingOuterHardsuitViperGroupShield
   name: MEDUSA mk.VI viper hardsuit
-  description: A heavy combat hardsuit adorned with signature markings of the Viper Group. The armor features a soft shield projector integrated into the suit. # WOLFGATE(ArmorBalance): grammar pass.
+  description: A heavy combat hardsuit adorned with signature markings of the Viper Group. The armor features a shield projector integrated into the suit. # WOLFGATE(EnergyShield): its built-in shield is a hardlight field, not a soft shield.
   components:
   - type: Sprite
     sprite: _Mono/Clothing/OuterClothing/Hardsuits/viper_group_shield.rsi
@@ -187,8 +189,30 @@
     walkModifier: 0.75
     sprintModifier: 0.75
   - type: HeldSpeedModifier
-  # Mono - Shielding comps
-  - type: WFSoftShield # WOLFGATE(SoftShield): hard shields are retired; brute damage bleeds through the field dampened.
+  # WOLFGATE(EnergyShield) START: the built-in shield, a step below Aegis grade on the energy shield rules
+  # # Mono - Shielding comps
+  # - type: PersonalShield
+  #   visuals:
+  #     fillLevel: 0.2
+  #     hexDensity: 4
+  #     pixelGrid: 192
+  #     color: "#eb772a"
+  #     scale: 1.6
+  #   shield:
+  #     maxCharge: 125
+  #     regenRate: 5
+  #     spinupTime: 1
+  #     breakCooldown: 20
+  #     powerDraw: 0.5
+  #     blockModifier:
+  #       coefficients:
+  #         Slash: 2.5
+  #         Piercing: 0.5
+  #         Heat: 1.5
+  #         Radiation: 2.5
+  #         Shock: 2.5
+  # - type: UseDelay
+  #   delay: 10
   - type: PersonalShield
     visuals:
       fillLevel: 0.2
@@ -197,18 +221,39 @@
       color: "#eb772a"
       scale: 1.6
     shield:
-      maxCharge: 125
-      regenRate: 5
+      requiredSlot: OUTERCLOTHING
+      maxCharge: 250
+      regenRate: 10
       spinupTime: 1
-      breakCooldown: 20
+      breakCooldown: 15
       powerDraw: 0.5
       blockModifier:
         coefficients:
-          Slash: 2.5
-          Piercing: 0.5
-          Heat: 1.5
-          Radiation: 2.5
-          Shock: 2.5
+          Heat: 1.75
+          Shock: 1.75
+          Radiation: 1.5
+          Structural: 0
+  - type: WGEnergyShield
+    rechargeDelay: 4
+    speedModifier: 0.9
+  - type: ItemToggle
+    onUse: false
+    onAltUse: true
+    onActivate: false
+    soundActivate:
+      path: /Audio/_WG/EnergyShield/field_up.ogg
+      params:
+        volume: -4
+    soundDeactivate:
+      path: /Audio/_WG/EnergyShield/field_down.ogg
+      params:
+        volume: -4
+    soundFailToActivate:
+      path: /Audio/Machines/button.ogg
+      params:
+        variation: 0.250
+  # WOLFGATE END
+  # Mono - Shielding comps
   - type: Battery
     maxCharge: 100
     startingCharge: 100
@@ -216,8 +261,6 @@
     autoRecharge: true
     autoRechargeRate: 10
     autoRechargePauseTime: 10
-  - type: UseDelay
-    delay: 10
   - type: FootstepModifier # Mono
     footstepSoundCollection:
       path: /Audio/Mecha/sound_mecha_powerloader_step.ogg

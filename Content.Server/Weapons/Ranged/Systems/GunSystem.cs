@@ -174,6 +174,7 @@ public sealed partial class GunSystem : SharedGunSystem
                 case AmmoComponent newAmmo:
                     if (ent == null)
                         break;
+                    Containers.TryRemoveFromContainer(ent.Value); // WOLFGATE: a bolt-action gun leaves its chamber full, and ammo that shoots itself has to leave it
                     // Mono - check for muzzle flash of gun
                     var newMuzzleFlash = newAmmo.MuzzleFlash;
                     if (gun.MuzzleFlash != null)
@@ -228,7 +229,7 @@ public sealed partial class GunSystem : SharedGunSystem
             MuzzleFlash(gunUid, muzzle, mapDirection.ToAngle(), user);
             // WOLFGATE(Weapons) START: cap networked gunshot audio for guns above 5 shots/s
             // Audio.PlayPredicted(sound ?? gun.SoundGunshotModified, gunUid, user);
-            WfPlayGunshot(gunUid, gun, sound ?? gun.SoundGunshotModified, user);
+            WgPlayGunshot(gunUid, gun, sound ?? gun.SoundGunshotModified, user);
             // WOLFGATE END
         }
     }
@@ -272,7 +273,7 @@ public sealed partial class GunSystem : SharedGunSystem
             return;
         }
 
-        // WOLFGATE(Weapons) START: links to the shooter's predicted copy, see _WF/Weapons/Ranged/Systems/GunSystem.Prediction.cs
+        // WOLFGATE(Weapons) START: links to the shooter's predicted copy, see _WG/Weapons/Ranged/Systems/GunSystem.Prediction.cs
         // upstream original, kept for merges:
         // if (GunPrediction && user != null && TryComp<ActorComponent>(user, out var actor))
         // {
@@ -299,7 +300,7 @@ public sealed partial class GunSystem : SharedGunSystem
         }
     }
 
-    // WOLFGATE(Weapons) START: LinearSpread and GetRecoilAngle moved to _WF/Weapons/Ranged/Systems/SharedGunSystem.Prediction.cs so the client can predict them
+    // WOLFGATE(Weapons) START: LinearSpread and GetRecoilAngle moved to _WG/Weapons/Ranged/Systems/SharedGunSystem.Prediction.cs so the client can predict them
     // upstream original, kept for merges:
     // /// <summary>
     // /// Gets a linear spread of angles between start and end.
@@ -352,7 +353,8 @@ public sealed partial class GunSystem : SharedGunSystem
     {
         DebugTools.Assert(!Deleted(otherEntity), "Impact sound entity was deleted");
 
-        filter ??= Filter.Pvs(otherEntity, entityManager: EntityManager);
+        // WOLFGATE(Performance): nothing here uses it and building it checks every player
+        // filter ??= Filter.Pvs(otherEntity, entityManager: EntityManager);
 
         // Like projectiles and melee,
         // 1. Entity specific sound
@@ -366,19 +368,22 @@ public sealed partial class GunSystem : SharedGunSystem
 
             if (type != null && rangedSound.SoundTypes?.TryGetValue(type, out var damageSoundType) == true)
             {
-                Audio.PlayPvs(damageSoundType, otherEntity, AudioParams.Default.WithVariation(DamagePitchVariation));
+                // Audio.PlayPvs(damageSoundType, otherEntity, AudioParams.Default.WithVariation(DamagePitchVariation));
+                WGLightSound.PlayPvs(damageSoundType, otherEntity, AudioParams.Default.WithVariation(DamagePitchVariation)); // WOLFGATE(Performance): hits make no sound entity
                 playedSound = true;
             }
             else if (type != null && rangedSound.SoundGroups?.TryGetValue(type, out var damageSoundGroup) == true)
             {
-                Audio.PlayPvs(damageSoundGroup, otherEntity, AudioParams.Default.WithVariation(DamagePitchVariation));
+                // Audio.PlayPvs(damageSoundGroup, otherEntity, AudioParams.Default.WithVariation(DamagePitchVariation));
+                WGLightSound.PlayPvs(damageSoundGroup, otherEntity, AudioParams.Default.WithVariation(DamagePitchVariation)); // WOLFGATE(Performance): hits make no sound entity
                 playedSound = true;
             }
         }
 
         if (!playedSound && weaponSound != null)
         {
-            Audio.PlayPvs(weaponSound, otherEntity);
+            // Audio.PlayPvs(weaponSound, otherEntity);
+            WGLightSound.PlayPvs(weaponSound, otherEntity); // WOLFGATE(Performance): hits make no sound entity
         }
     }
 }

@@ -1,0 +1,777 @@
+using System.IO;
+using System.Threading.Tasks;
+using Content.Server._Mono.MonoCoins;
+using Content.Server.Administration.Logs;
+using Content.Server.Database;
+using Content.Server.GameTicking;
+using Content.Server.Hands.Systems;
+using Content.Server.Popups;
+using Content.Server.Preferences.Managers;
+using Content.Server._NF.Bank;
+using Content.Server._WG.ShipCommand;
+using Content.Shared._NF.Bank.Components;
+using Content.Shared._WG.ShipCommand;
+using Content.Shared._WG.SafetyDepositBox.BUI;
+using Content.Shared._WG.SafetyDepositBox.Components;
+using Content.Shared._WG.SafetyDepositBox.Events;
+using Content.Shared.Database;
+using Content.Shared.Storage;
+using Content.Shared.Storage.EntitySystems;
+using Content.Shared.Containers.ItemSlots;
+using Content.Shared.Labels.Components;
+using Content.Shared.Labels.EntitySystems;
+using Content.Shared.Preferences;
+using Robust.Server.GameObjects;
+using Robust.Shared.Audio.Systems;
+using Robust.Shared.Containers;
+using Robust.Shared.Player;
+using Robust.Shared.Prototypes;
+using Robust.Shared.EntitySerialization.Systems;
+
+namespace Content.Server._WG.SafetyDepositBox;
+
+/// <summary>
+/// Buys, stores and returns safety deposit boxes. Every operation takes the console it runs at, or none when the
+/// shift-end panel runs it from afar: no console means base prices, no ship rules, no sounds and no console UI.
+/// </summary>
+public sealed partial class SafetyDepositBoxSystem : EntitySystem
+{
+    [Dependency] private IPrototypeManager _prototypeManager = default!;
+    [Dependency] private SharedAudioSystem _audio = default!;
+    [Dependency] private PopupSystem _popup = default!;
+    [Dependency] private BankSystem _bankSystem = default!;
+    [Dependency] private UserInterfaceSystem _uiSystem = default!;
+    [Dependency] private IAdminLogManager _adminLogger = default!;
+    [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private TransformSystem _transform = default!;
+    [Dependency] private IServerDbManager _dbManager = default!;
+    [Dependency] private SharedStorageSystem _storage = default!;
+    [Dependency] private ItemSlotsSystem _itemSlots = default!;
+    [Dependency] private SharedLabelSystem _label = default!; // Wicce: LabelSystem -> SharedLabelSystem
+    [Dependency] private IServerPreferencesManager _prefsManager = default!;
+    [Dependency] private GameTicker _gameTicker = default!;
+    [Dependency] private IComponentFactory _componentFactory = default!;
+    [Dependency] private MapLoaderSystem _loader = default!;
+    [Dependency] private MonoCoinsManager _coinBase = default!; // I had to.
+    [Dependency] private ISharedPlayerManager _playerManager = default!;
+    [Dependency] private WGShipServiceSystem _shipServices = default!;
+
+    private readonly HashSet<Guid> _pendingBoxes = new();
+
+    /// <summary>Raised with the player once a box of theirs was bought, stored, taken out or reclaimed.</summary>
+    public event Action<EntityUid>? BoxesChanged;
+
+    public override void Initialize()
+    {
+        base.Initialize();
+
+        SubscribeLocalEvent<SafetyDepositConsoleComponent, ComponentInit>(OnConsoleInit);
+        SubscribeLocalEvent<SafetyDepositConsoleComponent, BoundUIOpenedEvent>(OnUIOpen);
+        SubscribeLocalEvent<SafetyDepositConsoleComponent, SafetyDepositPurchaseMessage>(OnPurchase);
+        SubscribeLocalEvent<SafetyDepositConsoleComponent, SafetyDepositDepositMessage>(OnDeposit);
+        SubscribeLocalEvent<SafetyDepositConsoleComponent, SafetyDepositWithdrawMessage>(OnWithdraw);
+        SubscribeLocalEvent<SafetyDepositConsoleComponent, SafetyDepositReclaimMessage>(OnReclaim);
+        SubscribeLocalEvent<SafetyDepositConsoleComponent, EntInsertedIntoContainerMessage>(OnSlotChanged);
+        SubscribeLocalEvent<SafetyDepositConsoleComponent, EntRemovedFromContainerMessage>(OnSlotChanged);
+    }
+
+    private void OnConsoleInit(EntityUid uid, SafetyDepositConsoleComponent component, ComponentInit args)
+    {
+        _itemSlots.AddItemSlot(uid, SafetyDepositConsoleComponent.BoxSlotId, component.BoxSlot);
+    }
+
+    private void OnUIOpen(EntityUid uid, SafetyDepositConsoleComponent component, BoundUIOpenedEvent args)
+    {
+        if (args.Actor is not { Valid: true } player)
+            return;
+
+        UpdateUI(uid, component, player);
+    }
+
+    /// <summary>
+    /// Every box the player's selected character owns, with whether each is stored; null without a player or cached
+    /// preferences.
+    /// </summary>
+    public async Task<List<SafetyDepositBoxInfo>?> GetOwnedBoxesAsync(EntityUid player)
+    {
+        if (!TryComp<ActorComponent>(player, out var actor))
+            return null;
+
+        var userId = actor.PlayerSession.UserId;
+        if (!_prefsManager.TryGetCachedPreferences(userId, out var prefs))
+            return null;
+
+        var characterIndex = prefs.SelectedCharacterIndex;
+
+        // Get all boxes owned by this character from database
+        var ownedBoxes = await _dbManager.GetPlayerSafetyDepositBoxes(userId.UserId, characterIndex);
+
+        var boxInfoList = new List<SafetyDepositBoxInfo>();
+        foreach (var box in ownedBoxes)
+        {
+            // A box is considered deposited if:
+            // - It has never been withdrawn (!LastWithdrawn.HasValue), OR
+            // - It was withdrawn in the current round and still has items
+            // A box is considered lost if it was withdrawn in a previous round and has no items
+            bool isDeposited;
+            if (!box.LastWithdrawn.HasValue)
+                isDeposited = true;
+            else if (box.LastWithdrawnRoundId.HasValue && box.LastWithdrawnRoundId.Value != _gameTicker.RoundId)
+            {
+                // Withdrawn in a previous round - lost regardless of items
+                isDeposited = false;
+            }
+            else
+            {
+                // Withdrawn in current round - deposited only if it has items
+                isDeposited = box.Items.Count > 0;
+            }
+
+            boxInfoList.Add(new (
+                box.BoxId,
+                box.OwnerName,
+                isDeposited,
+                box.Nickname,
+                box.ProtoId,
+                box.LastWithdrawn,
+                box.LastWithdrawnRoundId
+            ));
+        }
+
+        return boxInfoList;
+    }
+
+    private async void UpdateUI(EntityUid consoleUid, SafetyDepositConsoleComponent component, EntityUid player)
+    {
+        if (await GetOwnedBoxesAsync(player) is not { } boxInfoList)
+            return;
+
+        var boxInSlot = component.BoxSlot.Item;
+        SafetyDepositBoxInfo? boxInSlotInfo = null;
+
+        if (boxInSlot != null && TryComp<SafetyDepositBoxComponent>(boxInSlot, out var boxComp) && boxComp.BoxId.HasValue)
+        {
+            // Get label if it exists
+            string? nickname = null;
+            if (TryComp<LabelComponent>(boxInSlot.Value, out var labelComp))
+            {
+                nickname = labelComp.CurrentLabel;
+            }
+
+            if (!TryPrototype(boxInSlot.Value, out var boxProto))
+                return;
+
+            boxInSlotInfo = new SafetyDepositBoxInfo(
+                boxComp.BoxId.Value,
+                boxComp.OwnerName ?? "Unknown",
+                false,
+                nickname,
+                boxProto.ToString(),
+                null,
+                null
+            );
+        }
+
+        var state = new SafetyDepositConsoleState(
+            boxInfoList,
+            0, // No cash display needed anymore
+            boxInSlot != null,
+            boxInSlotInfo,
+            _shipServices.Quote(consoleUid, player, WGShipServiceKind.Deposit, GetBoxCost(component.SmallBoxProto)),
+            _shipServices.Quote(consoleUid, player, WGShipServiceKind.Deposit, GetBoxCost(component.MediumBoxProto)),
+            _shipServices.Quote(consoleUid, player, WGShipServiceKind.Deposit, GetBoxCost(component.LargeBoxProto)),
+            _gameTicker.RoundId
+        );
+
+        _uiSystem.SetUiState(consoleUid, SafetyDepositConsoleUiKey.Key, state);
+    }
+
+    /// <summary>
+    /// True, with a popup and the deny sound, when the console's commanded ship turns the barred away: no new box, and
+    /// a box they own stays put, neither taken out, reclaimed nor stored, until they are taken off the list.
+    /// </summary>
+    private bool Refused(Entity<SafetyDepositConsoleComponent>? console, EntityUid player)
+    {
+        if (console is not { } at || !_shipServices.Refuses(at, player, out var refusal))
+            return false;
+
+        ConsolePopup(player, refusal);
+        PlayDenySound(console);
+        return true;
+    }
+
+    private void OnPurchase(EntityUid uid, SafetyDepositConsoleComponent component, SafetyDepositPurchaseMessage args)
+    {
+        if (args.Actor is { Valid: true } player)
+            Purchase((uid, component), player, args.BoxProto);
+    }
+
+    /// <summary>Buys a box for the player's character from afar, at its base price.</summary>
+    public void RemotePurchase(EntityUid player, EntProtoId boxProto)
+    {
+        Purchase(null, player, boxProto);
+    }
+
+    private void Purchase(Entity<SafetyDepositConsoleComponent>? console, EntityUid player, EntProtoId boxProto)
+    {
+        int baseCost, cost;
+        string? rule = null;
+        EntityPrototype prototypeId;
+
+        if (!TryComp<ActorComponent>(player, out var actor))
+            return;
+
+        if (Refused(console, player))
+            return;
+
+        if (_prototypeManager.TryIndex(boxProto, out var proto) && proto.TryComp<SafetyDepositBoxComponent>(out var boxComponent, _componentFactory))
+        {
+            baseCost = boxComponent.Cost;
+            cost = console is { } at ? _shipServices.Quote(at, player, WGShipServiceKind.Deposit, baseCost, out rule) : baseCost;
+            prototypeId = proto;
+        }
+        else
+        {
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-invalid-box-size"));
+            PlayDenySound(console);
+            return;
+        }
+        var userId = actor.PlayerSession.UserId;
+
+        // Create the box in the database
+        if (!_prefsManager.TryGetCachedPreferences(userId, out var prefs) || !_playerManager.TryGetSessionByEntity(player, out var session) || prefs.SelectedCharacter is not HumanoidCharacterProfile profile)
+        {
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-no-character-data"));
+            PlayDenySound(console);
+            return;
+        }
+
+        // Check bank account
+        if (!TryComp<BankAccountComponent>(player, out var bank))
+        {
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-no-bank-account"));
+            PlayDenySound(console);
+            return;
+        }
+
+        long initialBankBalance = bank.Balance;
+        initialBankBalance += _coinBase.GetMonoCoinsBalance(userId) ?? 0L;
+        var bankBalance = initialBankBalance;
+        bankBalance -= cost;
+
+        if (initialBankBalance < cost)
+        {
+            var inBank = bank.Balance;
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-insufficient-funds",
+                ("cost", cost.ToString("N0")), ("bank", inBank.ToString("N0")), ("savings", (initialBankBalance - inBank).ToString("N0"))));
+            PlayDenySound(console);
+            return;
+        }
+
+        // Withdraw from bank
+        if (cost > 0 && !_bankSystem.TryBankWithdraw(session!, prefs!, profile, (int)(initialBankBalance - bankBalance), out _, true))
+        {
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-transaction-failed"));
+            PlayDenySound(console);
+            return;
+        }
+
+        _bankSystem.RefreshBalance(player);
+        if (console is { } recordAt)
+            _shipServices.Record(recordAt, player, WGShipServiceKind.Deposit, prototypeId.ID, baseCost, cost, rule);
+
+        var characterIndex = prefs.SelectedCharacterIndex;
+        var characterName = MetaData(player).EntityName;
+
+        PurchaseBoxAsync(console, player, userId.UserId, characterIndex, characterName, prototypeId, cost);
+    }
+
+    // got tired of doing this
+    public int GetBoxCost(EntProtoId boxProto)
+    {
+        if (_prototypeManager.TryIndex(boxProto, out var proto) &&
+            proto.TryComp<SafetyDepositBoxComponent>(out var boxComponent, _componentFactory))
+            return boxComponent.Cost;
+        else
+            return 0;
+    }
+
+    private async void PurchaseBoxAsync(
+        Entity<SafetyDepositConsoleComponent>? console,
+        EntityUid player,
+        Guid userId,
+        int characterIndex,
+        string characterName,
+        EntityPrototype prototypeId,
+        int cost)
+    {
+        // Create box in database
+        var box = await _dbManager.PurchaseSafetyDepositBox(userId, characterIndex, characterName, prototypeId.ID);
+
+        // Spawn the physical box
+        var boxEntity = Spawn(prototypeId.ID, Transform(player).Coordinates);
+        var boxComp = EnsureComp<SafetyDepositBoxComponent>(boxEntity);
+
+        boxComp.BoxId = box.BoxId;
+        boxComp.OwnerId = userId;
+        boxComp.CharacterIndex = characterIndex;
+        boxComp.OwnerName = characterName;
+        Dirty(boxEntity, boxComp);
+
+        // Try to put it in player's hands
+        if (!_hands.TryPickupAnyHand(player, boxEntity))
+        {
+            _transform.SetLocalRotation(boxEntity, Angle.Zero);
+        }
+
+        // Mark the box as withdrawn so it shows "In World" in the UI
+        await _dbManager.ClearSafetyDepositBoxItems(box.BoxId, _gameTicker.RoundId);
+
+        ConsolePopup(player, Loc.GetString("safety-deposit-console-purchase-success", ("id", box.BoxId.ToString()[..8])));
+        PlayConfirmSound(console);
+
+        _adminLogger.Add(LogType.Action, LogImpact.Medium,
+            $"{ToPrettyString(player):actor} purchased safety deposit box {box.BoxId} for {cost} credits");
+
+        Changed(console, player);
+    }
+
+    private void OnDeposit(EntityUid uid, SafetyDepositConsoleComponent component, SafetyDepositDepositMessage args)
+    {
+        if (args.Actor is not { Valid: true } player)
+            return;
+
+        // Check if there's a box in the slot
+        if (component.BoxSlot.Item is not { } boxEntity)
+        {
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-no-box-in-slot"));
+            PlayDenySound((uid, component));
+            return;
+        }
+
+        Deposit((uid, component), player, boxEntity);
+    }
+
+    /// <summary>Stores a box the player holds from afar.</summary>
+    public void RemoteDeposit(EntityUid player, EntityUid box)
+    {
+        Deposit(null, player, box);
+    }
+
+    private void Deposit(Entity<SafetyDepositConsoleComponent>? console, EntityUid player, EntityUid boxEntity)
+    {
+        if (!TryComp<ActorComponent>(player, out var actor) || Refused(console, player))
+            return;
+
+        if (!TryComp<SafetyDepositBoxComponent>(boxEntity, out var boxComp) || !boxComp.BoxId.HasValue)
+        {
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-invalid-box"));
+            PlayDenySound(console);
+            return;
+        }
+
+        // Verify ownership
+        var userId = actor.PlayerSession.UserId;
+        if (!_prefsManager.TryGetCachedPreferences(userId, out var prefs))
+        {
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-no-character-data"));
+            PlayDenySound(console);
+            return;
+        }
+
+        var characterIndex = prefs.SelectedCharacterIndex;
+        if (boxComp.OwnerId != userId.UserId || boxComp.CharacterIndex != characterIndex)
+        {
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-not-owner"));
+            PlayDenySound(console);
+            return;
+        }
+
+        // Serialize the contents
+        if (!TryComp<StorageComponent>(boxEntity, out var storageComp))
+        {
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-no-storage"));
+            PlayDenySound(console);
+            return;
+        }
+
+        DepositBoxAsync(console, player, boxEntity, boxComp, storageComp);
+    }
+
+    private async void DepositBoxAsync(
+        Entity<SafetyDepositConsoleComponent>? console,
+        EntityUid player,
+        EntityUid boxEntity,
+        SafetyDepositBoxComponent boxComp,
+        StorageComponent storageComp)
+    {
+        var entityDataList = new List<string>();
+        var nestedRefused = EjectNestedRefused(player, boxEntity, storageComp);
+
+        Log.Info($"DepositBoxAsync: Box has {storageComp.Container.ContainedEntities.Count} items");
+
+        // Serialize each item in the box - store prototype + component data
+        foreach (var item in storageComp.Container.ContainedEntities)
+        {
+            try
+            {
+                Log.Info($"Serializing item: {ToPrettyString(item)}");
+                entityDataList.Add(SaveStoredItem(item, storageComp));
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Failed to serialize item {ToPrettyString(item)} in safety deposit box: {ex}");
+            }
+        }
+
+        Log.Info($"Saving {entityDataList.Count} items to database for box {boxComp.BoxId}");
+
+        // Get nickname from label if it exists
+        string? nickname = null;
+        if (TryComp<LabelComponent>(boxEntity, out var boxLabel) && !string.IsNullOrEmpty(boxLabel.CurrentLabel))
+        {
+            nickname = boxLabel.CurrentLabel;
+            Log.Info($"Saving box nickname: {nickname}");
+        }
+
+        // Out of everyone's reach while the database writes, so nothing can be taken out of a box already saved.
+        if (console is { } at)
+            _itemSlots.TryEject(at, at.Comp.BoxSlot, null, out _);
+        if (_container.TryGetContainingContainer(boxEntity, out var holder))
+            _container.Remove(boxEntity, holder, force: true);
+        _transform.DetachEntity(boxEntity, Transform(boxEntity));
+
+        try
+        {
+            // Save to database
+            await _dbManager.DepositSafetyDepositBoxItems(boxComp.BoxId!.Value, entityDataList);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Failed to save safety deposit box {boxComp.BoxId}: {ex}");
+
+            // Nothing was stored, so the box goes back to the player as it was.
+            if (!TerminatingOrDeleted(boxEntity))
+            {
+                _transform.SetCoordinates(boxEntity, Transform(player).Coordinates);
+                _hands.TryPickupAnyHand(player, boxEntity);
+            }
+
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-transaction-failed"));
+            PlayDenySound(console);
+            return;
+        }
+
+        // The contents are stored now, so the box is gone whatever happens to its label.
+        if (nickname != null)
+        {
+            try
+            {
+                await _dbManager.UpdateSafetyDepositBoxNickname(boxComp.BoxId!.Value, nickname);
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Failed to save the nickname of safety deposit box {boxComp.BoxId}: {ex}");
+            }
+        }
+
+        // Delete the physical box
+        QueueDel(boxEntity);
+
+        ConsolePopup(player, Loc.GetString("safety-deposit-console-deposit-success"));
+        if (nestedRefused > 0)
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-deposit-nested-refused", ("count", nestedRefused)));
+        PlayConfirmSound(console);
+
+        _adminLogger.Add(LogType.Action, LogImpact.Medium,
+            $"{ToPrettyString(player):actor} deposited safety deposit box {boxComp.BoxId} with {storageComp.Container.ContainedEntities.Count} items");
+
+        Changed(console, player);
+    }
+
+    private void OnWithdraw(EntityUid uid, SafetyDepositConsoleComponent component, SafetyDepositWithdrawMessage args)
+    {
+        if (args.Actor is { Valid: true } player)
+            Withdraw((uid, component), player, args.BoxId);
+    }
+
+    /// <summary>Takes a stored box out into the player's hands from afar.</summary>
+    public void RemoteWithdraw(EntityUid player, Guid boxId)
+    {
+        Withdraw(null, player, boxId);
+    }
+
+    private void Withdraw(Entity<SafetyDepositConsoleComponent>? console, EntityUid player, Guid boxId)
+    {
+        if (!TryComp<ActorComponent>(player, out var actor) || Refused(console, player))
+            return;
+
+        var userId = actor.PlayerSession.UserId;
+        if (!_prefsManager.TryGetCachedPreferences(userId, out var prefs))
+            return;
+
+        var characterIndex = prefs.SelectedCharacterIndex;
+
+        WithdrawBoxAsync(console, player, userId.UserId, characterIndex, boxId);
+    }
+
+    private void OnReclaim(EntityUid uid, SafetyDepositConsoleComponent component, SafetyDepositReclaimMessage args)
+    {
+        if (args.Actor is { Valid: true } player)
+            Reclaim((uid, component), player, args.BoxId);
+    }
+
+    /// <summary>Replaces a lost box with an empty one in the player's hands from afar.</summary>
+    public void RemoteReclaim(EntityUid player, Guid boxId)
+    {
+        Reclaim(null, player, boxId);
+    }
+
+    private void Reclaim(Entity<SafetyDepositConsoleComponent>? console, EntityUid player, Guid boxId)
+    {
+        if (!TryComp<ActorComponent>(player, out var actor) || Refused(console, player))
+            return;
+
+        var userId = actor.PlayerSession.UserId;
+        if (!_prefsManager.TryGetCachedPreferences(userId, out var prefs))
+            return;
+
+        var characterIndex = prefs.SelectedCharacterIndex;
+
+        ReclaimBoxAsync(console, player, userId.UserId, characterIndex, boxId);
+    }
+
+    private async void ReclaimBoxAsync(
+        Entity<SafetyDepositConsoleComponent>? console,
+        EntityUid player,
+        Guid userId,
+        int characterIndex,
+        Guid boxId)
+    {
+        // Get box from database
+        var box = await _dbManager.GetSafetyDepositBox(boxId);
+
+        if (box == null)
+        {
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-box-not-found"));
+            PlayDenySound(console);
+            return;
+        }
+
+        // Verify ownership
+        if (box.OwnerUserId != userId || box.CharacterIndex != characterIndex)
+        {
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-not-owner"));
+            PlayDenySound(console);
+            return;
+        }
+
+        // Verify box is actually lost (withdrawn in previous round with no items)
+        bool isLost = box.LastWithdrawn.HasValue &&
+                      box.LastWithdrawnRoundId.HasValue &&
+                      box.LastWithdrawnRoundId.Value != _gameTicker.RoundId &&
+                      box.Items.Count == 0;
+
+        if (!isLost)
+        {
+            ConsolePopup(player, Loc.GetString("safety-deposit-console-error-not-lost"));
+            PlayDenySound(console);
+            return;
+        }
+
+        // Delete the database record
+        await _dbManager.DeleteSafetyDepositBox(boxId);
+
+        // Create a new database record for the replacement box
+        var newBox = await _dbManager.PurchaseSafetyDepositBox(
+            userId,
+            characterIndex,
+            MetaData(player).EntityName,
+            box.ProtoId
+        );
+
+        // Spawn a new empty physical box
+        string prototypeId = box.ProtoId;
+
+        var boxEntity = Spawn(prototypeId, Transform(player).Coordinates);
+        var boxComp = EnsureComp<SafetyDepositBoxComponent>(boxEntity);
+        boxComp.BoxId = newBox.BoxId;
+        boxComp.OwnerId = userId;
+        boxComp.CharacterIndex = characterIndex;
+        boxComp.OwnerName = MetaData(player).EntityName;
+        Dirty(boxEntity, boxComp);
+
+        // Mark the box as withdrawn in the current round (since we're giving them a physical box)
+        await _dbManager.ClearSafetyDepositBoxItems(newBox.BoxId, _gameTicker.RoundId);
+
+        // Restore nickname if one was saved
+        if (!string.IsNullOrEmpty(box.Nickname))
+        {
+            _label.Label(boxEntity, box.Nickname);
+        }
+
+        // Try to put it in player's hands
+        if (!_hands.TryPickupAnyHand(player, boxEntity))
+        {
+            _transform.SetLocalRotation(boxEntity, Angle.Zero);
+        }
+
+        ConsolePopup(player, Loc.GetString("safety-deposit-console-reclaim-success"));
+        PlayConfirmSound(console);
+
+        _adminLogger.Add(LogType.Action, LogImpact.Medium,
+            $"{ToPrettyString(player):actor} reclaimed lost safety deposit box {boxId}");
+
+        Changed(console, player);
+    }
+
+    private async void WithdrawBoxAsync(
+        Entity<SafetyDepositConsoleComponent>? console,
+        EntityUid player,
+        Guid userId,
+        int characterIndex,
+        Guid boxId)
+    {
+        // Get box from database
+        if (!_pendingBoxes.Add(boxId))
+            return; // already being processed
+        try
+        {
+            var box = await _dbManager.GetSafetyDepositBox(boxId);
+
+            if (box == null)
+            {
+                ConsolePopup(player, Loc.GetString("safety-deposit-console-error-box-not-found"));
+                PlayDenySound(console);
+                return;
+            }
+
+            if (box.LastWithdrawn != null) // Check to make sure it isn't already deposited.
+            {
+                ConsolePopup(player, Loc.GetString("safety-deposit-console-error-already-withdrawn"));
+                PlayDenySound(console);
+                return;
+            }
+
+            Log.Info($"WithdrawBoxAsync: Retrieved box {boxId} with {box.Items.Count} items from database");
+
+            // Verify ownership
+            if (box.OwnerUserId != userId || box.CharacterIndex != characterIndex)
+            {
+                ConsolePopup(player, Loc.GetString("safety-deposit-console-error-not-owner"));
+                PlayDenySound(console);
+                return;
+            }
+
+            // Spawn the physical box (use stored box size to determine prototype);
+
+            var boxEntity = Spawn(box.ProtoId, Transform(player).Coordinates);
+            var boxComp = EnsureComp<SafetyDepositBoxComponent>(boxEntity);
+            boxComp.BoxId = box.BoxId;
+            boxComp.OwnerId = userId;
+            boxComp.CharacterIndex = characterIndex;
+            // Use current character name instead of stored name in case they changed it
+            boxComp.OwnerName = MetaData(player).EntityName;
+            Dirty(boxEntity, boxComp);
+
+            // Restore nickname if one was saved
+            if (!string.IsNullOrEmpty(box.Nickname))
+            {
+                _label.Label(boxEntity, box.Nickname);
+                Log.Info($"Restored box nickname: {box.Nickname}");
+            }
+
+            // Deserialize and spawn items into the box
+            var refused = 0;
+            if (TryComp<StorageComponent>(boxEntity, out var storageComp))
+            {
+                var loaded = new List<EntityUid>();
+                foreach (var itemData in box.Items)
+                {
+                    try
+                    {
+                        using var reader = new StringReader(itemData.EntityData);
+                        if (!_loader.TryLoadEntity(reader, "safety deposit box", out var entity))
+                        {
+                            // Carry on, or the box comes out while the database still holds everything.
+                            Log.Error($"Failed to load item from safety deposit box {boxId}: {itemData.EntityData}");
+                            continue;
+                        }
+
+                        var itemEntity = entity.Value.Owner;
+                        // Mark item as having been stored in a deposit box
+                        EnsureComp<SafetyDepositStoredComponent>(itemEntity);
+                        ClearSavedCooldowns(itemEntity);
+                        loaded.Add(itemEntity);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error($"Failed to deserialize item from safety deposit box {boxId}: {ex}");
+                    }
+                }
+
+                refused = PutBackStoredItems(player, boxId, boxEntity, storageComp, loaded);
+            }
+            else
+            {
+                Log.Error($"Box entity {boxEntity} has no StorageComponent!");
+            }
+
+            // Clear items from database
+            await _dbManager.ClearSafetyDepositBoxItems(boxId, _gameTicker.RoundId);
+
+            // Try to put it in player's hands or place it near them
+            if (!_hands.TryPickupAnyHand(player, boxEntity))
+            {
+                _transform.SetLocalRotation(boxEntity, Angle.Zero);
+            }
+
+            ConsolePopup(player, WithdrawPopup(refused));
+            PlayConfirmSound(console);
+
+            _adminLogger.Add(LogType.Action, LogImpact.Medium,
+                $"{ToPrettyString(player):actor} withdrew safety deposit box {boxId} with {box.Items.Count} items");
+
+            Changed(console, player);
+        }
+        finally
+        {
+            _pendingBoxes.Remove(boxId); // Cleanup processing box
+        }
+    }
+
+    private void OnSlotChanged(EntityUid uid, SafetyDepositConsoleComponent component, ContainerModifiedMessage args)
+    {
+        // Update UI for anyone who has this console's UI open
+        foreach (var actor in _uiSystem.GetActors(uid, SafetyDepositConsoleUiKey.Key))
+        {
+            UpdateUI(uid, component, actor);
+        }
+    }
+
+    /// <summary>Refreshes the console the player used, if any, and tells listeners the player's boxes changed.</summary>
+    private void Changed(Entity<SafetyDepositConsoleComponent>? console, EntityUid player)
+    {
+        if (console is { } at && !TerminatingOrDeleted(at))
+            UpdateUI(at, at.Comp, player);
+
+        BoxesChanged?.Invoke(player);
+    }
+
+    private void PlayDenySound(Entity<SafetyDepositConsoleComponent>? console)
+    {
+        if (console is { } at)
+            _audio.PlayPvs(at.Comp.ErrorSound, at);
+    }
+
+    private void PlayConfirmSound(Entity<SafetyDepositConsoleComponent>? console)
+    {
+        if (console is { } at)
+            _audio.PlayPvs(at.Comp.ConfirmSound, at);
+    }
+
+    private void ConsolePopup(EntityUid actor, string text)
+    {
+        _popup.PopupEntity(text, actor, actor);
+    }
+}

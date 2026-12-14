@@ -8,23 +8,25 @@
   - type: Sprite
     noRot: true
     sprite: _Mono/Objects/Flora/flora.rsi
-  - type: Physics
-    bodyType: Static
-  - type: Fixtures
-    fixtures:
-      fix1:
-        shape:
-          !type:PhysShapeAabb
-          bounds: "-0.2,-0.3,0.2,0.4"
-        density: 150
-        mask:
-        - SmallMobMask
-        layer:
-        - Impassable
-        - MidImpassable
-        - LowImpassable
-        - DoorPassable
-        hard: False
+  # WOLFGATE(Performance) START: decorative flora has no physics body, so passing mobs build no contacts with it
+  # - type: Physics
+  #   bodyType: Static
+  # - type: Fixtures
+  #   fixtures:
+  #     fix1:
+  #       shape:
+  #         !type:PhysShapeAabb
+  #         bounds: "-0.2,-0.3,0.2,0.4"
+  #       density: 150
+  #       mask:
+  #       - SmallMobMask
+  #       layer:
+  #       - Impassable
+  #       - MidImpassable
+  #       - LowImpassable
+  #       - DoorPassable
+  #       hard: False
+  # WOLFGATE END
   - type: Damageable
     damageContainer: StructuralInorganic
     damageModifierSet: Wood
@@ -144,11 +146,11 @@
   abstract: true
   components:
   - type: SpriteFade
-  - type: Drain
+  # - type: Drain # WOLFGATE(Performance): does nothing without a solution, and every tree cost a visit
   - type: RangedDamageSound # WOLFGATE(Weapons): material bullet impacts
     soundGroups:
       Brute:
-        collection: WFBulletImpactWood # WOLFGATE(Weapons)
+        collection: WGBulletImpactWood # WOLFGATE(Weapons)
   - type: Flammable
     fireSpread: true
     firestackFade: 0.5
@@ -234,11 +236,11 @@
   description: Yep, it's a tree.
   components:
   - type: SpriteFade
-  - type: Drain
+  # - type: Drain # WOLFGATE(Performance): does nothing without a solution, and every tree cost a visit
   - type: RangedDamageSound # WOLFGATE(Weapons): material bullet impacts
     soundGroups:
       Brute:
-        collection: WFBulletImpactWood # WOLFGATE(Weapons)
+        collection: WGBulletImpactWood # WOLFGATE(Weapons)
   - type: Flammable
     fireSpread: true
     firestackFade: 0.5
@@ -305,11 +307,11 @@
   description: Yep, it's not a tree.
   components:
   - type: SpriteFade
-  - type: Drain
+  # - type: Drain # WOLFGATE(Performance): does nothing without a solution, and every tree cost a visit
   - type: RangedDamageSound # WOLFGATE(Weapons): material bullet impacts
     soundGroups:
       Brute:
-        collection: WFBulletImpactWood # WOLFGATE(Weapons)
+        collection: WGBulletImpactWood # WOLFGATE(Weapons)
   - type: Flammable
     fireSpread: true
     firestackFade: 0.5
@@ -414,7 +416,7 @@
     layers:
     - state: basalt_5
       map: ["random"]
-  - type: Drain
+  # - type: Drain # WOLFGATE(Performance): does nothing without a solution, and every tree cost a visit
   - type: RandomSprite
     available:
     - random:

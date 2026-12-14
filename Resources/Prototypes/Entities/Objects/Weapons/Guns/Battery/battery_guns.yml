@@ -128,6 +128,7 @@
   parent: BaseWeaponBattery
   abstract: true
   components:
+  - type: CanShootWithShield # WOLFGATE(Weapons): energy sidearms fire beside a shield, as ballistic ones do
   - type: Item
     size: Small
     shape:
@@ -165,6 +166,7 @@
   parent: BaseWeaponPowerCell
   abstract: true
   components:
+  - type: CanShootWithShield # WOLFGATE(Weapons): energy sidearms fire beside a shield, as ballistic ones do
   - type: Item
     size: Small
   - type: Tag
@@ -208,6 +210,7 @@
   - type: Item
     sprite: Objects/Weapons/Guns/Battery/svalinn.rsi
   - type: Gun
+    fireRate: 3 # WOLFGATE(Weapons): was 2; part of the laser sustain buff
     burstCooldown: 0.75
     burstFireRate: 3
     shotsPerBurst: 3
@@ -239,6 +242,15 @@
   - type: HitscanBatteryAmmoProvider
     proto: RedMediumLaser
     fireCost: 33.3 # Mono: 83.3 >> 33.3
+  # WOLFGATE(Weapons) START: faster fire and a shot back every 4 s after 2 s idle
+  - type: Gun
+    fireRate: 3
+  - type: BatterySelfRecharger
+    autoRecharge: true
+    autoRechargeRate: 8
+    autoRechargePause: true
+    autoRechargePauseTime: 2
+  # WOLFGATE END
   - type: MagazineVisuals
     magState: mag
     steps: 5
@@ -274,6 +286,15 @@
   - type: Battery
     maxCharge: 500
     startingCharge: 500
+  # WOLFGATE(Weapons) START: a little faster fire and a shot back every 6 s after 2 s idle
+  - type: Gun
+    fireRate: 2.5
+  - type: BatterySelfRecharger
+    autoRecharge: true
+    autoRechargeRate: 6
+    autoRechargePause: true
+    autoRechargePauseTime: 2
+  # WOLFGATE END
 
 - type: entity
   name: tesla gun
@@ -349,10 +370,18 @@
   - type: PirateBountyItem # Mono
     id: StandardFactionLongarm
   - type: Gun
+    fireRate: 3 # WOLFGATE(Weapons): was 2; part of the laser sustain buff
     selectedMode: SemiAuto
     availableModes:
     - SemiAuto
     - FullAuto
+  # WOLFGATE(Weapons) START: a shot back every 4 s after 2 s idle
+  - type: BatterySelfRecharger
+    autoRecharge: true
+    autoRechargeRate: 7.5
+    autoRechargePause: true
+    autoRechargePauseTime: 2
+  # WOLFGATE END
 
 - type: entity
   name: VCD QSH-13 Pulse Pistol
@@ -429,7 +458,7 @@
     # - FullAuto # Mono
     - Burst # Mono
     soundGunshot:
-      path: /Audio/Weapons/Guns/Gunshots/laser_cannon.ogg
+      path: /Audio/_WG/Weapons/Guns/pulse_rifle.ogg # WOLFGATE(Weapons): own pulse rifle shot
   - type: HitscanBatteryAmmoProvider
     proto: Pulse
     fireCost: 100
@@ -473,7 +502,7 @@
     - SemiAuto
     - FullAuto
     soundGunshot:
-      path: /Audio/Weapons/Guns/Gunshots/laser3.ogg
+      path: /Audio/_WG/Weapons/Guns/pulse_rifle.ogg # WOLFGATE(Weapons): own pulse rifle shot
   - type: HitscanBatteryAmmoProvider
     proto: RiflePulse
     fireCost: 100
@@ -522,7 +551,7 @@
     - SemiAuto
     - FullAuto
     soundGunshot:
-      path: /Audio/Weapons/Guns/Gunshots/laser3.ogg
+      path: /Audio/_WG/Weapons/Guns/pulse_rifle.ogg # WOLFGATE(Weapons): own pulse rifle shot
   - type: HitscanBatteryAmmoProvider
     proto: Pulse
     fireCost: 100
@@ -564,7 +593,7 @@
   - type: Clothing
     sprite: Objects/Weapons/Guns/Battery/laser_cannon.rsi
   - type: Gun
-    fireRate: 1.5
+    fireRate: 2 # WOLFGATE(Weapons): was 1.5; part of the laser sustain buff
     soundGunshot:
       path: /Audio/Weapons/Guns/Gunshots/laser_cannon.ogg
   - type: HitscanBatteryAmmoProvider
@@ -573,6 +602,13 @@
   - type: Battery
     maxCharge: 4000
     startingCharge: 4000
+  # WOLFGATE(Weapons) START: a shot back every 5 s after 2 s idle
+  - type: BatterySelfRecharger
+    autoRecharge: true
+    autoRechargeRate: 32
+    autoRechargePause: true
+    autoRechargePauseTime: 2
+  # WOLFGATE END
   - type: Tag
     tags:
     - TurretCompatibleWeapon
@@ -708,6 +744,7 @@
   id: WeaponDisablerSMG
   description: Advanced weapon that exhausts organic targets, weakening them until they collapse. On the handle is a label that says 'for authorized use only.'
   components:
+  - type: CanShootWithShield # WOLFGATE(Weapons): a one-handed SMG fires beside a shield
   - type: Item
     size: Large
   - type: Tag
@@ -1020,12 +1057,29 @@
       map: [ "enum.GunVisualLayers.Base" ]
     - state: mag-unshaded-4
       map: [ "enum.GunVisualLayers.MagUnshaded" ]
+  # WOLFGATE(Xenoborgs) START: wizden#45168 blue xenoborg laser beam, same damage
+  - type: HitscanBatteryAmmoProvider
+    proto: XenoborgLaser
+    fireCost: 50
+  # WOLFGATE END
 
 - type: entity
   parent: WeaponLaserCannon
   id: WeaponLaserCannonXenoborg
   name: xenoborg laser cannon
   components:
+  # WOLFGATE(Xenoborgs) START: wizden#43013 + #45168 xenoborg laser cannon sprite and blue beam, same damage
+  - type: Sprite
+    sprite: _WG/Xenoborgs/Objects/Weapons/Guns/Battery/xenoborg_laser_cannon.rsi
+    layers:
+    - state: base
+      map: [ "enum.GunVisualLayers.Base" ]
+    - state: mag-unshaded-4
+      map: [ "enum.GunVisualLayers.MagUnshaded" ]
+  - type: HitscanBatteryAmmoProvider
+    proto: XenoborgHeavyLaser
+    fireCost: 160
+  # WOLFGATE END
   - type: BatterySelfRecharger
     autoRecharge: true
     autoRechargeRate: 200

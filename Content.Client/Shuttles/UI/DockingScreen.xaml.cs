@@ -65,8 +65,8 @@ public sealed partial class DockingScreen : BoxContainer
 
     private void OnUndockAllPressed()
     {
-        if (DockingControl.WfClampsHoldUs()) // WOLFGATE(Encounters): flash the clamp refusal on the plot.
-            DockingControl.WfClampFlash(); // WOLFGATE(Encounters)
+        if (DockingControl.WgClampsHoldUs()) // WOLFGATE(Encounters): flash the clamp refusal on the plot.
+            DockingControl.WgClampFlash(); // WOLFGATE(Encounters)
 
         if (UndockAllRequest == null)
             return;
@@ -460,6 +460,7 @@ public sealed partial class DockingScreen : BoxContainer
 
             _ourDockButtons[dock.Entity] = button;
             DockPorts.AddChild(button);
+            WgAddDockLockToggle(dock); // WOLFGATE(DockLock): each port's lock key sits under its entry
         }
 
         // Button group needs one selected so just show the first one.

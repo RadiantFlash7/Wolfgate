@@ -18,6 +18,7 @@ public sealed partial class LinkedLifecycleGridSystem : EntitySystem
 {
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private SharedMindSystem _mind = default!;
+    [Dependency] private Content.Server._WG.Performance.WGGridDeleteSystem _wgGridDelete = default!; // WOLFGATE(Performance)
 
     public override void Initialize()
     {
@@ -159,7 +160,7 @@ public sealed partial class LinkedLifecycleGridSystem : EntitySystem
     /// </summary>
     private void HandlePulledEntity(Entity<PullerComponent?> entity, ref List<(Entity<TransformComponent> Entity, EntityUid MapUid, Vector2 MapPosition)> listToReparent)
     {
-        if (!Resolve(entity, ref entity.Comp))
+        if (!Resolve(entity, ref entity.Comp, false)) // WOLFGATE(LiveFixes): observers and other mobs that can't pull have no puller
             return;
 
         if (entity.Comp.Pulling is not EntityUid pulled)
@@ -175,7 +176,7 @@ public sealed partial class LinkedLifecycleGridSystem : EntitySystem
     }
 
     // Deletes a grid, reparenting every humanoid and player character that's on it.
-    public void UnparentPlayersFromGrid(EntityUid grid, bool deleteGrid, bool ignoreLifeStage = false)
+    public void UnparentPlayersFromGrid(EntityUid grid, bool deleteGrid, bool ignoreLifeStage = false, bool wgSpread = false) // WOLFGATE(Performance): wgSpread deletes the hull over several ticks
     {
         if (!ignoreLifeStage && TerminatingOrDeleted(grid))
             return;
@@ -193,8 +194,12 @@ public sealed partial class LinkedLifecycleGridSystem : EntitySystem
         }
 
         // Deletion has to happen before grid traversal re-parents players.
-        if (deleteGrid)
+        // WOLFGATE(Performance) START: a spread deletion moves the grid off its map now, so it can't take anyone back
+        // if (deleteGrid)
+        //     Del(grid);
+        if (deleteGrid && !(wgSpread && _wgGridDelete.TryQueueDel(grid)))
             Del(grid);
+        // WOLFGATE END
 
         foreach (var target in reparentEntities)
         {

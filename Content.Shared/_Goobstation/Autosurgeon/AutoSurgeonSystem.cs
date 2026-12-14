@@ -16,7 +16,7 @@ namespace Content.Shared._Goobstation.Autosurgeon;
 
 // There might be some goidacode inside, I warned you.
 // It should also maybe be in _Shitmed instead of here, but who cares.
-public sealed class AutoSurgeonSystem : EntitySystem
+public sealed partial class AutoSurgeonSystem : EntitySystem // WOLFGATE(Augments): augments reapply and detect upgrades
 {
     [Dependency] private readonly SharedAudioSystem _audio = default!;
     [Dependency] private readonly SharedBodySystem _body = default!;
@@ -40,6 +40,9 @@ public sealed class AutoSurgeonSystem : EntitySystem
         args.Cancelled = true;
 
         if (ent.Comp.Used || args.User == null)
+            return;
+
+        if (WgRefusesHost(ent, args.User.Value, args.User.Value)) // WOLFGATE(Augments): flesh-only implants refuse a synthetic part, as in the creator
             return;
 
         if (!_doAfter.TryStartDoAfter(new DoAfterArgs(
@@ -145,19 +148,31 @@ public sealed class AutoSurgeonSystem : EntitySystem
         }
 
         // If we didn't replace it, then we upgrade it.
-        var part = isBodyPart
-            ? _body.GetBodyChildrenOfType(args.Target.Value, ent.Comp.TargetBodyPart, symmetry: ent.Comp.TargetBodyPartSymmetry)
-                .FirstOrDefault()
-                .Id
-            : _body.GetBodyOrgans(args.Target)
-                .FirstOrDefault(organ => organ.Component.SlotId == ent.Comp.TargetOrgan)
-                .Id;
+        // WOLFGATE(Augments) START: of several limbs the first without the upgrade, which its paid mark goes on
+        // var part = isBodyPart
+        //     ? _body.GetBodyChildrenOfType(args.Target.Value, ent.Comp.TargetBodyPart, symmetry: ent.Comp.TargetBodyPartSymmetry)
+        //         .FirstOrDefault()
+        //         .Id
+        //     : _body.GetBodyOrgans(args.Target)
+        //         .FirstOrDefault(organ => organ.Component.SlotId == ent.Comp.TargetOrgan)
+        //         .Id;
+        var part = WgUpgradeTarget(args.Target.Value, ent.Comp) ?? EntityUid.Invalid;
+        ent.Comp.WgUpgraded = part;
+        // WOLFGATE END
 
         if (!part.Valid)
         {
             _audio.Stop(ent.Comp.ActiveSound);
             return;
         }
+
+        // WOLFGATE(Augments) START: recheck the host on the part this completion actually upgrades; another kit may have taken the first
+        if (WgRefusesHost(ent, args.Target.Value, args.User))
+        {
+            _audio.Stop(ent.Comp.ActiveSound);
+            return;
+        }
+        // WOLFGATE END
 
         var addedToPart = AddComponents(part, ent.Comp.ComponentsToPart); // if none were actually added the part is probably already upgraded
 
@@ -200,6 +215,7 @@ public sealed class AutoSurgeonSystem : EntitySystem
                 addedToOnAdd = comps;
             }
         }
+        WgSyncUpgradeKeys((part, partComp)); // WOLFGATE(Augments): OnAdd isn't networked; mirror its keys for the client's surgery checks
 
         var addedToUser = AddComponents(user, addedToOnAdd);
         if (addedToUser == null)
@@ -253,8 +269,16 @@ public sealed class AutoSurgeonSystem : EntitySystem
         foreach (var (name, data) in comps)
         {
             var newComp = (Component)_componentFactory.GetComponent(name);
+            // WOLFGATE(Augments) START: an implant's damage buff joins the one a trait or a drug gave
+            // if (HasComp(ent, newComp.GetType()))
+            //     continue;
             if (HasComp(ent, newComp.GetType()))
+            {
+                if (_wgDamageBuffs.Merge(ent, data.Component))
+                    result.Add(name, data);
                 continue;
+            }
+            // WOLFGATE END
 
             newComp.Owner = ent;
             object? temp = newComp;

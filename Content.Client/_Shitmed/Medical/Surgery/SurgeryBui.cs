@@ -2,7 +2,7 @@ using Content.Client._Common.Consent; // WOLFGATE(Genitals)
 using Content.Client._Shitmed.Xenonids.UI;
 using Content.Client.Administration.UI.CustomControls;
 using Content.Shared._Shitmed.Medical.Surgery;
-using Content.Shared._WF.Genitals.Systems; // WOLFGATE(Genitals)
+using Content.Shared._WG.Genitals.Systems; // WOLFGATE(Genitals)
 using Content.Shared.Body.Components;
 using Content.Shared.Body.Part;
 using JetBrains.Annotations;
@@ -49,8 +49,12 @@ public sealed partial class SurgeryBui : BoundUserInterface
     }
 
     // Re-runs Update with the stored state so the anatomy filter follows the viewer's consent.
+    // Skipped once the window is gone: a disposed window has no layout, and View would throw on it.
     private void Refilter()
     {
+        if (_window is not { Disposed: false })
+            return;
+
         if (State is SurgeryBuiState state)
             Update(state);
     }
@@ -296,7 +300,7 @@ public sealed partial class SurgeryBui : BoundUserInterface
         foreach (var surgery in surgeries)
         {
             var surgeryButton = new XenoChoiceControl();
-            surgeryButton.Set(surgery.Name, null);
+            surgeryButton.Set(_entities.System<Content.Shared._WG.BodyRig.BodyRigSurgerySystem>().SurgeryName(surgery.Ent, _part, surgery.Name), null); // WOLFGATE(BodyRig): reattaching names the limbs that are missing
 
             surgeryButton.Button.OnPressed += _ => OnSurgeryPressed(surgery.Ent, netPart, surgery.Id);
             _window.Surgeries.AddChild(surgeryButton);

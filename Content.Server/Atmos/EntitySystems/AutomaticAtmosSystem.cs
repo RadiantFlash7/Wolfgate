@@ -1,6 +1,8 @@
 using Content.Server.Atmos.Components;
 using Content.Server.Shuttles.Systems;
-using Content.Server._WF.AsteroidMining; // WOLFGATE(AsteroidMining)
+using Content.Server._Mono.GridClaimer; // WOLFGATE(AsteroidMining)
+using Content.Server._WG.AsteroidMining; // WOLFGATE(AsteroidMining)
+using Content.Server.Worldgen.Components.Debris; // WOLFGATE(Performance)
 using Robust.Shared.Map.Components;
 using Robust.Shared.Physics.Events;
 
@@ -25,7 +27,11 @@ public sealed partial class AutomaticAtmosSystem : EntitySystem
         if (_atmosphereSystem.HasAtmosphere(ent))
             return;
 
-        if (HasComp<WFAsteroidGridComponent>(ent)) // WOLFGATE(AsteroidMining): asteroid rocks are airless; atmos per rock grid is wasted work
+        if (HasComp<WGAsteroidGridComponent>(ent) // WOLFGATE(AsteroidMining): asteroid rocks are airless; atmos per rock grid is wasted work
+            && !(TryComp<ClaimableGridComponent>(ent, out var claim) && claim.Claimed)) // WOLFGATE(AsteroidMining): a claimed rock is someone's base
+            return;
+
+        if (HasComp<OwnedDebrisComponent>(ent)) // WOLFGATE(Performance): unclaimed wrecks never need an atmosphere
             return;
 
         // We can't actually count how many tiles there are efficiently, so instead estimate with the mass.

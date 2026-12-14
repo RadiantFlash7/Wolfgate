@@ -1,9 +1,14 @@
+// WOLFGATE: restore the licence header removed by Kill Spdx
+// SPDX-FileCopyrightText: 2025 ark1368
+//
+// SPDX-License-Identifier: MPL-2.0
+
 using Content.Shared._Mono.Traits.Physical;
 using Content.Shared.Damage;
 using Content.Shared.Mobs.Systems;
 using Robust.Shared.Timing;
 using System.Linq; // WOLFGATE(Wolfmed)
-using Content.Server._WF.Wolfmed.Medical; // WOLFGATE(Wolfmed)
+using Content.Server._WG.Wolfmed.Medical; // WOLFGATE(Wolfmed)
 using Content.Shared._Onyx.Wounds; // WOLFGATE(Wolfmed)
 using Content.Shared.FixedPoint; // WOLFGATE(Wolfmed)
 
@@ -58,9 +63,13 @@ public sealed partial class PlateletFactoriesSystem : EntitySystem
             return;
 
         var multiplier = _mobState.IsCritical(uid) ? comp.CritMultiplier : 1f;
-        // WOLFGATE(Wolfmed) START: removed damage barely closes a wound, so the trait mends wounds like a healing chem.
+        // WOLFGATE(Traits) START: each group's heal goes to the damage present; split over every type it truncated to 0.
+        // if (damage.TotalDamage > 0)
+        //     _damageable.TryChangeDamage(uid, comp.DamagePerInterval*multiplier, true, false, damage);
         if (damage.TotalDamage > 0)
-            _damageable.TryChangeDamage(uid, comp.DamagePerInterval*multiplier, true, false, damage);
+            HealByGroup(uid, comp.DamagePerInterval, multiplier, damage);
+        // WOLFGATE END
+        // WOLFGATE(Wolfmed) START: removed damage barely closes a wound, so the trait mends wounds like a healing chem.
         if (HasComp<WoundHostComponent>(uid))
         {
             var healed = comp.DamagePerInterval.DamageDict.Where(pair => pair.Value < 0).ToList();

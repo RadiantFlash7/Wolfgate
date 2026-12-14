@@ -2,7 +2,7 @@ using System.Numerics;
 using Robust.Shared.Audio;
 using Robust.Shared.GameStates;
 using Robust.Shared.Prototypes;
-using Content.Shared._WF.EngineCompat;
+using Content.Shared._WG.EngineCompat;
 
 namespace Content.Shared.Vehicle.Components;
 
@@ -14,7 +14,10 @@ namespace Content.Shared.Vehicle.Components;
 /// </summary>
 [AutoGenerateComponentState]
 [RegisterComponent, NetworkedComponent]
-[Access(typeof(SharedVehicleSystem))]
+// WOLFGATE(Performance) START: the stale-reference sweep clears a deleted rider
+[Access(typeof(SharedVehicleSystem), typeof(Content.Shared._WG.Performance.WGStaleRefSweepSystem))]
+// [Access(typeof(SharedVehicleSystem))]
+// WOLFGATE END
 public sealed partial class VehicleComponent : Component
 {
     /// <summary>

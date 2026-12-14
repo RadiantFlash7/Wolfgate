@@ -22,6 +22,7 @@ public sealed partial class NPCRetaliationSystem : EntitySystem
     {
         SubscribeLocalEvent<NPCRetaliationComponent, DamageChangedEvent>(OnDamageChanged);
         SubscribeLocalEvent<NPCRetaliationComponent, DisarmedEvent>(OnDisarmed);
+        SubscribeLocalEvent<NPCRetaliationComponent, EntityUnpausedEvent>(WgOnUnpaused); // WOLFGATE(Dormancy): a pause doesn't run down who it remembers attacking it
     }
 
     private void OnDamageChanged(Entity<NPCRetaliationComponent> ent, ref DamageChangedEvent args)
@@ -50,6 +51,10 @@ public sealed partial class NPCRetaliationSystem : EntitySystem
         if (_npcFaction.IsEntityFriendly(ent.Owner, target))
             return false;
 
+        // WOLFGATE(NpcCrew): a crewman's ship may let an attacker off, such as its Boss
+        if (WgForgiven(ent.Owner, target))
+            return false;
+
         _npcFaction.AggroEntity(ent.Owner, target);
         if (ent.Comp.AttackMemoryLength is {} memoryLength)
             ent.Comp.AttackMemories[target] = _timing.CurTime + memoryLength;
@@ -61,9 +66,17 @@ public sealed partial class NPCRetaliationSystem : EntitySystem
     {
         base.Update(frameTime);
 
+        // WOLFGATE(Performance): expired grudges are dropped every eighth tick
+        if (!WGLapseTick(_timing))
+            return;
+
         var query = EntityQueryEnumerator<NPCRetaliationComponent, FactionExceptionComponent>();
         while (query.MoveNext(out var uid, out var retaliationComponent, out var factionException))
         {
+            // WOLFGATE(Performance): most NPCs remember nobody
+            if (retaliationComponent.AttackMemories.Count == 0)
+                continue;
+
             // TODO: can probably reuse this allocation and clear it
             foreach (var entity in new ValueList<EntityUid>(retaliationComponent.AttackMemories.Keys))
             {

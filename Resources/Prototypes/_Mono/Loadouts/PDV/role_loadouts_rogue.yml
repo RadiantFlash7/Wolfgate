@@ -12,15 +12,18 @@
   - PirateFace
   - ContractorBoxSurvival
   - RakhshanPDA
+  - ContractorCartridge # WOLFGATE: PDV roles had no PDA cartridges
   - ContractorWallet
   - NFSpeciesSpecific
   - PirateTrinkets
+  - ContractorFun # WOLFGATE: PDV roles had no fun loadout tab
   - PDVBelt
   - ContractorEncryptionKey
   - RogueFirearm
   - RogueSidearm
   - RogueMag
   - RoguePistolMag
+  - WGPdvRanksRakhshan # WOLFGATE(PdvRanks): Ottoman chat rank ladder
   #- FactionArmorPlates
   canCustomizeName: true
 
@@ -38,15 +41,18 @@
   - PDVFace
   - ContractorBoxSurvival
   - AsvaranPDA
+  - ContractorCartridge # WOLFGATE: PDV roles had no PDA cartridges
   - NFSpeciesSpecific
   - ContractorWallet
   - PirateTrinkets
+  - ContractorFun # WOLFGATE: PDV roles had no fun loadout tab
   - PDVBelt
   - ContractorEncryptionKey
   - RogueFirearmCommander
   - RogueSidearm
   - RogueCommandMag
   - RoguePistolMag
+  - WGPdvRanksAsvaran # WOLFGATE(PdvRanks): Ottoman chat rank ladder
   #- FactionArmorPlates
   canCustomizeName: true
 
@@ -64,14 +70,17 @@
   - PDVCommanderNeck
   - ContractorBoxSurvival
   - GrandVizierPDA
+  - ContractorCartridge # WOLFGATE: PDV roles had no PDA cartridges
   - NFSpeciesSpecific
   - ContractorWallet
   - PirateCaptainTrinkets
+  - ContractorFun # WOLFGATE: PDV roles had no fun loadout tab
   - PDVBelt
   - ContractorEncryptionKey
   - RogueFirearmCommander
   - RogueSidearm
   - RogueCommandMag
+  - WGPdvRanksGrandVizier # WOLFGATE(PdvRanks): Ottoman chat rank ladder
   #- FactionArmorPlates
   canCustomizeName: true
 
@@ -89,9 +98,11 @@
   - PDVNeck
   - ContractorBoxSurvival
   - PDVInfiltratorPDA
+  - ContractorCartridge # WOLFGATE: PDV roles had no PDA cartridges
   - NFSpeciesSpecific
   - ContractorWallet
   - PirateTrinkets
+  - ContractorFun # WOLFGATE: PDV roles had no fun loadout tab
   - PDVBelt
   - ContractorEncryptionKey
   - RogueFirearm
@@ -113,15 +124,18 @@
   - PirateFace
   - ContractorBoxSurvival
   - PDVDenasvarPDA
+  - ContractorCartridge # WOLFGATE: PDV roles had no PDA cartridges
   - ContractorWallet
   - NFSpeciesSpecific
   - PirateTrinkets
+  - ContractorFun # WOLFGATE: PDV roles had no fun loadout tab
   - PDVBelt
   - ContractorEncryptionKey
   - RogueFirearmCommander
   - RogueSidearm
   - RogueCommandMag
   - RoguePistolMag
+  - WGPdvRanksDenasvar # WOLFGATE(PdvRanks): Ottoman chat rank ladder
   #- FactionArmorPlates
   canCustomizeName: true
 
@@ -132,6 +146,7 @@
   - NFSpeciesSpecific
   - ContractorWallet
   - PirateTrinkets
+  - ContractorFun # WOLFGATE: PDV roles had no fun loadout tab
   - ContractorCartridge
   - ContractorEncryptionKey
   - RogueSidearm
@@ -181,6 +196,7 @@
   - PDVShoes
   - TsfmcBalaclava
   - RakhshanPDA
+  - ContractorCartridge # WOLFGATE: PDV roles had no PDA cartridges
   - NFSpeciesSpecific
   - PDVInfantryBelt
   canCustomizeName: true

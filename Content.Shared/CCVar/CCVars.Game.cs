@@ -52,7 +52,7 @@ public sealed partial class CCVars
     ///     Controls the default game preset.
     /// </summary>
     public static readonly CVarDef<string>
-        GameLobbyDefaultPreset = CVarDef.Create("game.defaultpreset", "MonoStandard", CVar.ARCHIVE); // Frontier: secret<nfpirate; WOLFGATE(Planets): defaults to MonoStandard (was nfpirate), whose round start spawns the star system.
+        GameLobbyDefaultPreset = CVarDef.Create("game.defaultpreset", "WGContestedSector", CVar.ARCHIVE); // Frontier: secret<nfpirate; WOLFGATE(Planets): defaults to WGContestedSector (was nfpirate), whose round start spawns the star system.
 
     /// <summary>
     ///     Controls if the game can force a different preset if the current preset's criteria are not met.
@@ -381,7 +381,7 @@ public sealed partial class CCVars
     ///     but may cause lag during round end with very high player counts.
     /// </summary>
     public static readonly CVarDef<bool> RoundEndPVSOverrides =
-        CVarDef.Create("game.round_end_pvs_overrides", true, CVar.SERVERONLY);
+        CVarDef.Create("game.round_end_pvs_overrides", false, CVar.SERVERONLY); // WOLFGATE: off, froze round end for 45 s at 90 players
 
     /// <summary>
     ///     If true, players can place objects onto tabletop games like chess boards.

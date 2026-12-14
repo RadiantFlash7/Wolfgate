@@ -64,14 +64,18 @@
       entries:
       - id: WeaponPistolMk58
         name: Mk-58 (.45 ACP)
-      - id: WeaponRevolverInspector
-        name: Garter (.357 magnum)
+      - id: WeaponRevolverMateba
+        name: Mateba (.357 magnum)
+      - id: WeaponPistolViper
+        name: PT-45A Viper (9x19mm)
     - name: Sidearm Ammo
       choices: { SidearmAmmo: 4 }
       entries:
       # NO AMMO BOX FOR THE SIDEARM!! It gets it from primary ammo anyways.
       - id: Magazine45_ACPPistolFMJ
         name: 17-round magazine (.45 ACP)
+      - id: Magazine9x19mmPistolFMJ
+        name: 19-round magazine (9x19mm)
       - id: SpeedLoader357_magnumFMJ
         name: 6-round speedloader (.357 magnum)
       - id: AmmoBox357_magnumFMJ
@@ -129,6 +133,9 @@
       - id: SecBreachingHammer
         name: breaching hammer
         points: 1
+      - id: CaptainSabre
+        name: captain's sabre # WOLFGATE: label matches the item's name
+        points: 1
       - id: WeaponShotgunHelepolis
         name: UW12-B Helepolis breaching shotgun
         points: 1
@@ -164,7 +171,7 @@
       - id: Brutepack
         name: bruise pack
       - id: Bloodpack
-        name: blood pack
+        name: universal globin pack # WOLFGATE(BloodChemistry): the pack's new name
       - id: Ointment
         name: ointment
     - name: Species Specific
@@ -310,6 +317,9 @@
       - id: SecBreachingHammer
         name: breaching hammer
         points: 1
+      - id: Machete
+        name: machete
+        points: 1
       - id: WeaponShotgunHelepolis
         name: UW12-B Helepolis breaching shotgun
         points: 1
@@ -345,7 +355,7 @@
       - id: Brutepack
         name: bruise pack
       - id: Bloodpack
-        name: blood pack
+        name: universal globin pack # WOLFGATE(BloodChemistry): the pack's new name
       - id: Ointment
         name: ointment
     - name: Species Specific

@@ -11,7 +11,7 @@ using Robust.Shared.Map.Components;
 using Robust.Shared.Random;
 using Robust.Shared.Utility;
 using Content.Server._NF.Worldgen.Components.Debris; // Frontier
-using Content.Server._WF.DroneRings; // WOLFGATE(DroneRings)
+using Content.Server._WG.DroneRings; // WOLFGATE(DroneRings)
 
 namespace Content.Server.Worldgen.Systems.Debris;
 
@@ -75,6 +75,12 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
             return;
         }
 
+        // WOLFGATE(Performance) START: still in its chunk, so the index needs no churn
+        if (TryComp<WorldChunkComponent>(component.OwningController, out var ownerChunk) &&
+            ownerChunk.Coordinates == GetChunkCoords(uid, xform))
+            return;
+        // WOLFGATE END
+
         placer.OwnedDebris.Remove(component.LastKey);
         var newChunk = GetOrCreateChunk(GetChunkCoords(uid), xform.MapUid!.Value);
         if (newChunk is null || !TryComp<DebrisFeaturePlacerControllerComponent>(newChunk, out var newPlacer))
@@ -92,7 +98,7 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
     /// <summary>
     ///     Handles debris shutdown/detach.
     /// </summary>
-    private void OnDebrisShutdown(EntityUid uid, OwnedDebrisComponent component, ComponentShutdown args)
+    private void OnDebrisShutdown(EntityUid uid, OwnedDebrisComponent component, ref ComponentShutdown args) // WOLFGATE(EngineCompat): engine v297 raises ComponentShutdown by-ref
     {
         if (!TryComp<DebrisFeaturePlacerControllerComponent>(component.OwningController, out var placer))
             return;
@@ -235,7 +241,7 @@ public sealed partial class DebrisFeaturePlacerSystem : BaseWorldSystem
             }
 
             // WOLFGATE(DroneRings) START: no drone spawns in held space
-            var placing = new WFDebrisPlacingEvent(debrisFeatureEv.DebrisProto, new MapCoordinates(point, mapId));
+            var placing = new WGDebrisPlacingEvent(debrisFeatureEv.DebrisProto, new MapCoordinates(point, mapId));
             RaiseLocalEvent(ref placing);
             if (placing.Cancelled)
                 continue;

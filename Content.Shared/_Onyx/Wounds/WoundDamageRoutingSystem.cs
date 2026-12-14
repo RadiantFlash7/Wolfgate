@@ -1,8 +1,8 @@
 using System.Linq;
 using Content.Shared.Body.Systems;
-using Content.Shared._WF.Wolfmed.Body; // WOLFGATE(Wolfmed): D8, Onyx's extra part fields live on WolfmedBodyPartComponent.
-using Content.Shared._WF.Wolfmed.Compat; // WOLFGATE(Wolfmed): D12 damage facade, DamageDealtEvent + shared bed-heal marker (HealOnBuckleComponent is server-only here).
-using Content.Shared._WF.Wolfmed.Targeting; // WOLFGATE(Wolfmed): D10, Onyx's TargetResolverSystem is replaced by WoundTargetResolver.
+using Content.Shared._WG.Wolfmed.Body; // WOLFGATE(Wolfmed): D8, Onyx's extra part fields live on WolfmedBodyPartComponent.
+using Content.Shared._WG.Wolfmed.Compat; // WOLFGATE(Wolfmed): D12 damage facade, DamageDealtEvent + shared bed-heal marker (HealOnBuckleComponent is server-only here).
+using Content.Shared._WG.Wolfmed.Targeting; // WOLFGATE(Wolfmed): D10, Onyx's TargetResolverSystem is replaced by WoundTargetResolver.
 using Content.Shared.Damage;
 using Content.Shared.Damage.Components;
 using Content.Shared.Damage.Prototypes;
@@ -27,7 +27,7 @@ namespace Content.Shared._Onyx.Wounds;
 
 public sealed partial class WoundDamageRoutingSystem : EntitySystem
 {
-    [Dependency] private WolfmedDamageableSystem _damage = default!; // WOLFGATE(Wolfmed): D12, Onyx-shaped damage API; see _WF/Wolfmed/Compat
+    [Dependency] private WolfmedDamageableSystem _damage = default!; // WOLFGATE(Wolfmed): D12, Onyx-shaped damage API; see _WG/Wolfmed/Compat
     [Dependency] private SharedBodySystem _body = default!;
     [Dependency] private SharedHandsSystem _hands = default!;
     [Dependency] private WoundDamageProjectionSystem _projection = default!;
@@ -35,8 +35,8 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
     [Dependency] private IRobustRandom _random = default!;
     [Dependency] private InventorySystem _inventory = default!;
     [Dependency] private WoundTargetResolver _targetResolver = default!; // WOLFGATE(Wolfmed): D10, Shitmed-backed replacement.
-    [Dependency] private WolfmedBodyPartSystem _wfPart = default!; // WOLFGATE(Wolfmed): D8, Onyx's extra part fields.
-    [Dependency] private WolfmedAimScatterSystem _wfAim = default!; // WOLFGATE(Wolfmed): bullets can stray off the aimed part.
+    [Dependency] private WolfmedBodyPartSystem _wgPart = default!; // WOLFGATE(Wolfmed): D8, Onyx's extra part fields.
+    [Dependency] private WolfmedAimScatterSystem _wgAim = default!; // WOLFGATE(Wolfmed): bullets can stray off the aimed part.
     [Dependency] private PainSystem _pain = default!;
     // WOLFGATE(Wolfmed): M6: the MobThresholdSystem dependency went with TryApplyLethalDamage, its only reader.
     [Dependency] private IPrototypeManager _prototypes = default!;
@@ -93,12 +93,20 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
         // part. Composite masks (TargetBodyPart.All, Torso | <random>) deliberately leave the request unset.
         var requested = false;
         if (args.TargetPart is { } requestedTarget && SharedTargetingSystem.IsSelectable(requestedTarget) &&
-            _targetResolver.TryResolveAvailable(ent, requestedTarget, out var targetedPart) &&
+            _targetResolver.TryResolveAvailable(ent, requestedTarget, out var targetedPart, _targetResolver.LimbFor(args.Origin, requestedTarget)) && // WOLFGATE(LimbTargeting): which of the zone's limbs
             IsAttachedWoundablePart(ent, targetedPart))
         {
             _requestedParts[ent.Owner] = targetedPart;
             requested = true;
         }
+
+        // WOLFGATE(LimbTargeting) START: surgery hurts and heals the limb operated on, not another of its zone
+        if (_targetResolver.Exact is { } exact && IsAttachedWoundablePart(ent, exact))
+        {
+            _requestedParts[ent.Owner] = exact;
+            requested = true;
+        }
+        // WOLFGATE END
 
         if (args.PartMultiplier != 1f) // WOLFGATE(Wolfmed): M6: P25
             _partMultipliers[ent.Owner] = args.PartMultiplier;
@@ -328,6 +336,7 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
 
         var weights = new float[parts.Count];
         var totalWeight = 0f;
+        var wgLimbShare = WgLimbShare((body, host)); // WOLFGATE(BodyRig): spare limbs don't shield a custom body's torso
         for (var i = 0; i < parts.Count; i++)
         {
             var weight = 1f;
@@ -335,6 +344,8 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
                 weight = host.TargetWeights.GetValueOrDefault(part.PartType, 1f);
             if (!float.IsFinite(weight) || weight <= 0f)
                 weight = 1f;
+            if (mode != DamageDistribution.SplitEvenly && TryComp(parts[i], out BodyPartComponent? wgPart) && IsWgLimb(wgPart)) // WOLFGATE(BodyRig)
+                weight *= wgLimbShare; // WOLFGATE(BodyRig)
             if (mode == DamageDistribution.SplitWithVariation && variation > 0f)
                 weight *= _random.NextFloat() * variation + 1f;
             weights[i] = weight;
@@ -442,7 +453,8 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
                    snapshot.Shooter,
                    out damageDealt,
                    ignoreResistances,
-                   origin);
+                   origin,
+                   snapshot.Limb); // WOLFGATE(LimbTargeting): the limb aimed at when it was thrown or fired
     }
 
     public bool TryRouteTargetedDamage(
@@ -469,11 +481,12 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
         EntityUid? shooter,
         out DamageSpecifier damageDealt,
         bool ignoreResistances,
-        EntityUid? origin)
+        EntityUid? origin,
+        byte limb = 0) // WOLFGATE(LimbTargeting): which of the zone's limbs
     {
         damageDealt = new DamageSpecifier();
         if (!TryComp(body, out WoundHostComponent? host) || !_net.IsServer || _routing.Contains(body) ||
-            !_targetResolver.TryResolve(body, requested, shooter, out var part))
+            !_targetResolver.TryResolve(body, requested, shooter, out var part, limb)) // WOLFGATE(LimbTargeting)
             return false;
 
         if (!TryComp(part, out DamageableComponent? partDamageable))
@@ -529,6 +542,7 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
 
         var candidates = new List<(EntityUid Part, float Weight)>();
         var totalWeight = 0f;
+        var wgLimbShare = WgLimbShare((body, host)); // WOLFGATE(BodyRig): spare limbs don't shield a custom body's torso
         foreach (var (part, component) in _body.GetBodyChildren(body))
         {
             if (!HasComp<WoundableComponent>(part))
@@ -537,6 +551,9 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
             var weight = host.TargetWeights.GetValueOrDefault(component.PartType, 1f);
             if (weight <= 0f)
                 continue;
+
+            if (IsWgLimb(component)) // WOLFGATE(BodyRig)
+                weight *= wgLimbShare; // WOLFGATE(BodyRig)
 
             candidates.Add((part, weight));
             totalWeight += weight;
@@ -626,6 +643,14 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
             _hands.GetActiveHand((body, hands)) is not { } hand)
             return false;
 
+        // WOLFGATE(BodyRig) START: the hand in use itself, as a custom body may have several on a side or one in the middle
+        if (_body.WgPartOf(body, hand.Name) is { } wgPart && HasComp<WoundableComponent>(wgPart))
+        {
+            handPart = wgPart;
+            return true;
+        }
+        // WOLFGATE END
+
         var symmetry = hand.Location switch
         {
             HandLocation.Left => BodyPartSymmetry.Left,
@@ -681,13 +706,13 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
                 {
                     if (origin is { } source &&
                         TryComp(source, out TargetingSnapshotComponent? snapshot) &&
-                        _targetResolver.TryResolve(body, snapshot.RequestedTarget, snapshot.Shooter, out var snapshotPart))
+                        _targetResolver.TryResolve(body, snapshot.RequestedTarget, snapshot.Shooter, out var snapshotPart, snapshot.Limb)) // WOLFGATE(LimbTargeting): which of the zone's limbs
                         _requestedParts[body] = snapshotPart;
                     else if (origin is { } light && HasComp<PoweredLightComponent>(light) &&
                              TryGetActiveHandPart(body, out var handPart))
                         _requestedParts[body] = handPart;
                     else if (origin is { } targetingSource && _targetResolver.TryResolve(body, targetingSource, out var targetedPart))
-                        _requestedParts[body] = _wfAim.Scatter(body, targetingSource, _routedModifiers.GetValueOrDefault(body.Owner).Tool, targetedPart); // WOLFGATE(Wolfmed)
+                        _requestedParts[body] = _wgAim.Scatter(body, targetingSource, _routedModifiers.GetValueOrDefault(body.Owner).Tool, targetedPart); // WOLFGATE(Wolfmed)
                     else if (origin is { } defibrillator && HasComp<DefibrillatorComponent>(defibrillator) &&
                              _targetResolver.TryResolveAvailable(body, TargetBodyPart.Torso, out var chestPart)) // WOLFGATE(Wolfmed): D9
                         _requestedParts[body] = chestPart;
@@ -786,7 +811,7 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
             // WOLFGATE(Wolfmed): M1b: per-part ceiling for damage nobody dealt (fire, cold, atmosphere, an EMP), plus the
             // corpse ceiling. What it trims is not lost: it rides on the hit's event as Overflow.
             var discarded = origin == null && !_explosionDamage.Contains(body)
-                ? _wfPart.ClampToBodyCap(body, target, localized)
+                ? _wgPart.ClampToBodyCap(body, target, localized)
                 : new DamageSpecifier();
             var overflow = AccumulateAmputationOverflow(target, ref localized);
             if (!overflow.Empty)
@@ -843,15 +868,15 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
         var overflow = new DamageSpecifier();
         if (!TryComp(part, out WoundableComponent? woundable) ||
             !TryComp(part, out BodyPartComponent? bodyPart) ||
-            _wfPart.Get(part).MaxDamage <= FixedPoint2.Zero || // WOLFGATE(Wolfmed): D8
+            _wgPart.Get(part).MaxDamage <= FixedPoint2.Zero || // WOLFGATE(Wolfmed): D8
             !TryComp(part, out DamageableComponent? damageable))
             return overflow;
 
         var current = _damage.GetPositiveDamage((part, damageable)).GetTotal();
-        var remaining = _wfPart.Get(part).MaxDamage - current; // WOLFGATE(Wolfmed): D8
+        var remaining = _wgPart.Get(part).MaxDamage - current; // WOLFGATE(Wolfmed): D8
 
         if (remaining > FixedPoint2.Zero) // WOLFGATE(Wolfmed): revival pass, room under the cap again
-            _wfPart.ClearOverflow(part);
+            _wgPart.ClearOverflow(part);
 
         if (remaining > FixedPoint2.Zero && woundable.AmputationOverflow != FixedPoint2.Zero)
         {
@@ -1003,7 +1028,7 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
             if (!TryComp(parts[i], out BodyPartComponent? part) ||
                 part.PartType == BodyPartType.Torso || // WOLFGATE(Wolfmed): D9
                 _body.GetParentPartOrNull(parts[i]) is null || // WOLFGATE(Wolfmed): Shitmed's BodyPartComponent has no Parent field.
-                _wfPart.Get(parts[i]).AmputationThresholds.Count == 0) // WOLFGATE(Wolfmed): D8
+                _wgPart.Get(parts[i]).AmputationThresholds.Count == 0) // WOLFGATE(Wolfmed): D8
                 continue;
 
             var weight = Math.Max(0f, shares[i].GetTotal().Float());
@@ -1117,7 +1142,7 @@ public sealed partial class WoundDamageRoutingSystem : EntitySystem
             // WOLFGATE(Wolfmed): AUTODOC5: the body damage cap only ever saw localized (part) damage, so airloss
             // counted without limit on a body that cannot die of the number. BRAIN's hypoxia clock carries
             // the lethality; the reading stops at the old death line.
-            if (_wfPart.AirlossCeiling(type) is { } ceiling && value > ceiling)
+            if (_wgPart.AirlossCeiling(type) is { } ceiling && value > ceiling)
                 value = FixedPoint2.Max(oldValue, ceiling);
             if (value == oldValue)
                 continue;

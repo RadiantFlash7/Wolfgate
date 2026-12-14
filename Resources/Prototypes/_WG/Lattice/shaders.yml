@@ -1,0 +1,40 @@
+- type: shader
+  id: WGLatticeSky
+  kind: source
+  path: "/Textures/_WG/Lattice/Shaders/lattice_sky.swsl"
+
+- type: shader
+  id: WGDriftPulse
+  kind: source
+  path: "/Textures/_WG/Lattice/Shaders/drift_pulse.swsl"
+
+- type: shader
+  id: WGLatticeBeam
+  kind: source
+  path: "/Textures/_WG/Lattice/Shaders/lattice_beam.swsl"
+
+- type: shader
+  id: WGTacetShockwave
+  kind: source
+  path: "/Textures/_WG/Lattice/Shaders/tacet_shockwave.swsl"
+
+# The Lattice's combat effects (WGLatticeWrathSystem).
+- type: shader
+  id: WGLatticeTear
+  kind: source
+  path: "/Textures/_WG/Lattice/Shaders/lattice_tear.swsl"
+
+- type: shader
+  id: WGLatticeWrathWave
+  kind: source
+  path: "/Textures/_WG/Lattice/Shaders/lattice_wrath_wave.swsl"
+
+- type: shader
+  id: WGLatticeLance
+  kind: source
+  path: "/Textures/_WG/Lattice/Shaders/lattice_lance.swsl"
+
+- type: shader
+  id: WGLatticeJolt
+  kind: source
+  path: "/Textures/_WG/Lattice/Shaders/lattice_jolt.swsl"

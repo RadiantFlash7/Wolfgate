@@ -47,7 +47,7 @@ public sealed partial class DefibrillatorSystem : EntitySystem
     [Dependency] private SharedAudioSystem _audio = default!;
     [Dependency] private SharedMindSystem _mind = default!;
     [Dependency] private UseDelaySystem _useDelay = default!;
-    [Dependency] private Content.Server._WF.Wolfmed.Life.WolfmedRevivalSystem _wolfmedRevival = default!; // WOLFGATE(Wolfmed): BRAIN
+    [Dependency] private Content.Server._WG.Wolfmed.Life.WolfmedRevivalSystem _wolfmedRevival = default!; // WOLFGATE(Wolfmed): BRAIN
 
     /// <inheritdoc/>
     public override void Initialize()
@@ -197,7 +197,9 @@ public sealed partial class DefibrillatorSystem : EntitySystem
             _chatManager.TrySendInGameICMessage(uid, Loc.GetString("defibrillator-rotten"),
                 InGameICChatType.Speak, true);
         }
-        else if (TryComp<UnrevivableComponent>(target, out var unrevivable))
+        // WOLFGATE(Wolfmed): a living Wolfmed patient in arrest can be shocked; Unrevivable only stops the dead
+        else if (TryComp<UnrevivableComponent>(target, out var unrevivable)
+                 && (!_wolfmedRevival.OwnsRevival(target) || _mobState.IsDead(target, mob))) // WOLFGATE(Wolfmed)
         {
             _chatManager.TrySendInGameICMessage(uid, Loc.GetString(unrevivable.ReasonMessage),
                 InGameICChatType.Speak, true);
@@ -206,7 +208,7 @@ public sealed partial class DefibrillatorSystem : EntitySystem
         {
             // WOLFGATE(Wolfmed) START: BRAIN, the Wolfmed rule replaces the threshold gate for a wound host.
             // A wound host's damage total decides nothing. The brain and the heart do, so the whole threshold gate is
-            // replaced by the Wolfmed rule; the body lives in _WF.
+            // replaced by the Wolfmed rule; the body lives in _WG.
             if (_wolfmedRevival.OwnsRevival(target))
             {
                 if (_wolfmedRevival.TryDefibrillate(target, out var wolfmedLine))
@@ -219,11 +221,17 @@ public sealed partial class DefibrillatorSystem : EntitySystem
 
                 // A gate is not a failed shock: the medic has to fix something before another one is worth
                 // giving, so the reason goes where they are looking rather than only into a speech bubble.
-                if (wolfmedLine != Content.Server._WF.Wolfmed.Life.WolfmedRevivalSystem.NoResponse &&
+                if (wolfmedLine != Content.Server._WG.Wolfmed.Life.WolfmedRevivalSystem.NoResponse &&
                     wolfmedLine != "wolfmed-defib-success")
                 {
                     _popup.PopupEntity(wolfmedText, target, user, // WOLFGATE(Wolfmed): M1a
                         Content.Shared.Popups.PopupType.MediumCaution);
+                }
+                // A failed roll gets its own short line where the medic is looking, so it never reads as a refusal.
+                else if (wolfmedLine == Content.Server._WG.Wolfmed.Life.WolfmedRevivalSystem.NoResponse)
+                {
+                    _popup.PopupEntity(Loc.GetString("wolfmed-defib-no-response-popup"), target, user,
+                        Content.Shared.Popups.PopupType.Small);
                 }
             }
             else
@@ -249,12 +257,19 @@ public sealed partial class DefibrillatorSystem : EntitySystem
             {
                 session = playerSession;
                 // notify them they're being revived.
-                if (mind.CurrentEntity != target)
+                // WOLFGATE(Wolfmed) START: no return prompt for a shock that did not restart a Wolfmed heart
+                // The ghost would come back to the same arrest card it left; the prompt comes with the shock that lands.
+                // if (mind.CurrentEntity != target)
+                if (mind.CurrentEntity != target && (!dead || !_wolfmedRevival.OwnsRevival(target)))
+                // WOLFGATE END
                 {
                     _euiManager.OpenEui(new ReturnToBodyEui(mind, _mind, _player), session);
                 }
             }
-            else
+            // WOLFGATE(Wolfmed) START: a Wolfmed shock that failed says nothing of the mind; another shock may still work
+            // else
+            else if (!dead || !_wolfmedRevival.OwnsRevival(target))
+            // WOLFGATE END
             {
                 _chatManager.TrySendInGameICMessage(uid, Loc.GetString("defibrillator-no-mind"),
                     InGameICChatType.Speak, true);

@@ -2,8 +2,9 @@
 // All rights reserved. Relicensed under AGPL with permission
 
 using Content.Shared._Mono.FireControl;
-using Content.Shared._WF.ShipShields; // WOLFGATE(ShipShields)
-using Content.Shared._WF.AsteroidMining; // WOLFGATE(AsteroidMining)
+using Content.Shared._WG.ShipCombat; // WOLFGATE(ShipCombat)
+using Content.Shared._WG.ShipShields; // WOLFGATE(ShipShields)
+using Content.Shared._WG.AsteroidMining; // WOLFGATE(AsteroidMining)
 using JetBrains.Annotations;
 using Robust.Client.UserInterface;
 using Robust.Shared.Map;
@@ -11,7 +12,7 @@ using Robust.Shared.Map;
 namespace Content.Client._Mono.FireControl.UI;
 
 [UsedImplicitly]
-public sealed class FireControlConsoleBoundUserInterface : BoundUserInterface
+public sealed partial class FireControlConsoleBoundUserInterface : BoundUserInterface // WOLFGATE(LockOn): the lock overlay and its middle-click input.
 {
     [ViewVariables]
     private FireControlWindow? _window;
@@ -27,6 +28,13 @@ public sealed class FireControlConsoleBoundUserInterface : BoundUserInterface
 
         _window.OnServerRefresh += OnRefreshServer;
         _window.CombatMessage += SendMessage; // WOLFGATE(CombatConsole): send group and flare commands through the console UI.
+
+        // WOLFGATE(LockOn): cursor tracking gets its own event so a throttled move never reads as a lock click.
+        _window.Radar.OnRadarCursorMove += (coords) =>
+        {
+            var netCoords = EntMan.GetNetCoordinates(coords);
+            SendCursorUpdateMessage(netCoords);
+        };
 
         _window.Radar.OnRadarClick += (coords) =>
         {
@@ -49,6 +57,7 @@ public sealed class FireControlConsoleBoundUserInterface : BoundUserInterface
 
         // Add event handler for when weapons are selected/deselected
         _window.OnWeaponSelectionChanged += UpdateSelectedWeapons;
+        WgLockOnOpen(); // WOLFGATE(LockOn): lock clicks and the shared lock overlay on the gunnery radar.
     }
 
     private void OnRefreshServer()
@@ -91,6 +100,21 @@ public sealed class FireControlConsoleBoundUserInterface : BoundUserInterface
     {
         // Send an empty weapon list to indicate this is just a cursor update, not a firing action
         SendMessage(new FireControlConsoleFireMessage(new List<NetEntity>(), coordinates));
+
+        // WOLFGATE(ShipCombat) START: selected guns with a turn rate follow the cursor before firing.
+        if (_window == null)
+            return;
+
+        var selected = new List<NetEntity>();
+        foreach (var (weapon, button) in _window.WeaponsList)
+        {
+            if (button.Pressed)
+                selected.Add(weapon);
+        }
+
+        if (selected.Count > 0)
+            SendMessage(new WGTurretAimMessage(selected, coordinates));
+        // WOLFGATE END
     }
 
     // WOLFGATE(ShipShields) START: shield state for the gunner's shield control
@@ -98,10 +122,10 @@ public sealed class FireControlConsoleBoundUserInterface : BoundUserInterface
     {
         base.ReceiveMessage(message);
 
-        if (message is WFShipShieldHelmUpdateMessage update)
-            _window?.WfUpdateShields(update.ShieldShunt);
-        if (message is WFMiningBeamGunneryUpdateMessage mining) // WOLFGATE(AsteroidMining): the mining laser panel's scan
-            _window?.WfUpdateMining(mining.State);
+        if (message is WGShipShieldHelmUpdateMessage update)
+            _window?.WgUpdateShields(update.ShieldShunt);
+        if (message is WGMiningBeamGunneryUpdateMessage mining) // WOLFGATE(AsteroidMining): the mining laser panel's scan
+            _window?.WgUpdateMining(mining.State);
     }
     // WOLFGATE END
 

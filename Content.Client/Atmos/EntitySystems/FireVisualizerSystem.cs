@@ -20,7 +20,7 @@ public sealed partial class FireVisualizerSystem : VisualizerSystem<FireVisualsC
         SubscribeLocalEvent<FireVisualsComponent, ComponentShutdown>(OnShutdown);
     }
 
-    private void OnShutdown(EntityUid uid, FireVisualsComponent component, ComponentShutdown args)
+    private void OnShutdown(EntityUid uid, FireVisualsComponent component, ref ComponentShutdown args) // WOLFGATE(EngineCompat): engine v297 raises ComponentShutdown by-ref
     {
         if (component.LightEntity != null)
         {
@@ -50,6 +50,7 @@ public sealed partial class FireVisualizerSystem : VisualizerSystem<FireVisualsC
         if (component.Sprite != null)
             sprite.LayerSetRSI(FireVisualLayers.Fire, component.Sprite);
         AddFireUnderlay(uid, component, sprite); // WOLFGATE(BetterFire): adds a fire underlay layer below the sprite
+        UnsnapFireLayers(uid, component, sprite); // WOLFGATE(BetterFire): directional flames on a sprite that snaps to cardinals turn on their own
 
         UpdateAppearance(uid, component, sprite, appearance);
     }
@@ -88,6 +89,11 @@ public sealed partial class FireVisualizerSystem : VisualizerSystem<FireVisualsC
             sprite.LayerSetState(index, component.AlternateState);
         else
             sprite.LayerSetState(index, component.NormalState);
+
+        // WOLFGATE START: a mob that arrives burning would get its light child before it is initialised itself; the appearance update queued at startup lays it.
+        if (LifeStage(uid) < EntityLifeStage.Initialized)
+            return;
+        // WOLFGATE END
 
         component.LightEntity ??= Spawn(null, new EntityCoordinates(uid, default));
         var light = EnsureComp<PointLightComponent>(component.LightEntity.Value);

@@ -16,6 +16,7 @@ using Content.Client.UserInterface.Screens;
 using Content.Client.UserInterface.Systems.Chat.Widgets;
 using Content.Client.UserInterface.Systems.Gameplay;
 using Content.Shared._Starlight.CollectiveMind; // Goobstation - Starlight collective mind port
+using Content.Shared._WG.ChatLimits; // WOLFGATE(ChatLimits)
 using Content.Shared.Administration;
 using Content.Shared.CCVar;
 using Content.Shared.Chat;
@@ -441,7 +442,9 @@ public sealed partial class ChatUIController : UIController
     private void OnAttachedChanged(EntityUid uid)
     {
         UpdateChannelPermissions();
-        UpdateAutoFillHighlights();
+        // WOLFGATE(ChatFilters) START: the chat filters read the character themselves; the keyword auto-fill is off
+        // UpdateAutoFillHighlights();
+        // WOLFGATE END
     }
 
     private void AddSpeechBubble(ChatMessage msg, SpeechBubble.SpeechType speechType)
@@ -453,6 +456,11 @@ public sealed partial class ChatUIController : UIController
             _sawmill.Debug("Got local chat message with invalid sender entity: {0}", msg.SenderEntity);
             return;
         }
+
+        // WOLFGATE(SpeechBubbles) START: the player's speech bubble toggles
+        if (!WgShowSpeechBubble(ent, msg, speechType))
+            return;
+        // WOLFGATE END
 
         EnqueueSpeechBubble(ent, msg, speechType);
     }
@@ -552,7 +560,7 @@ public sealed partial class ChatUIController : UIController
 
             // Can only send local / radio / emote when attached to a non-ghost entity.
             // TODO: this logic is iffy (checking if controlling something that's NOT a ghost), is there a better way to check this?
-            if (_ghost is not {IsGhost: true})
+            if (_ghost is not {IsGhost: true} || WGManifested) // WOLFGATE(AdminObserver): a manifested admin observer speaks in character
             {
                 CanSendChannels |= ChatSelectChannel.Local;
                 CanSendChannels |= ChatSelectChannel.Whisper;
@@ -655,7 +663,7 @@ public sealed partial class ChatUIController : UIController
 
             var msg = queueData.MessageQueue.Dequeue();
 
-            queueData.TimeLeft += BubbleDelayBase + msg.Message.Message.Length * BubbleDelayFactor;
+            queueData.TimeLeft += Math.Min(BubbleDelayBase + msg.Message.Message.Length * BubbleDelayFactor, WgMaxBubbleDelay); // WOLFGATE(ChatLimits): a long message holds the next bubble back at most a couple of seconds
 
             // We keep the queue around while it has 0 items. This allows us to keep the timer.
             // When the timer hits 0 and there's no messages left, THEN we can clear it up.
@@ -710,7 +718,7 @@ public sealed partial class ChatUIController : UIController
 
     public ChatSelectChannel MapLocalIfGhost(ChatSelectChannel channel)
     {
-        if (channel == ChatSelectChannel.Local && _ghost is {IsGhost: true})
+        if (channel == ChatSelectChannel.Local && _ghost is {IsGhost: true} && !WGManifested) // WOLFGATE(AdminObserver): Local stays Local for a manifested admin observer
             return ChatSelectChannel.Dead;
 
         return channel;
@@ -781,7 +789,7 @@ public sealed partial class ChatUIController : UIController
 
         if (chatChannel == ChatSelectChannel.Local)
         {
-            if (_ghost?.IsGhost != true)
+            if (_ghost?.IsGhost != true || WGManifested) // WOLFGATE(AdminObserver): Local stays Local for a manifested admin observer
                 return (chatChannel, text, null, null); // Goobstation - Starlight collective mind port
             else
                 chatChannel = ChatSelectChannel.Dead;
@@ -795,32 +803,50 @@ public sealed partial class ChatUIController : UIController
         _typingIndicator?.ClientSubmittedChatText();
 
         var text = box.ChatInput.Input.Text;
-        box.ChatInput.Input.Clear();
-        box.ChatInput.Input.ReleaseKeyboardFocus();
-        UpdateSelectedChannel(box);
+        // WOLFGATE(ChatFormatting) START: the length is checked before the input is cleared, so a long message isn't lost
+        // box.ChatInput.Input.Clear();
+        // box.ChatInput.Input.ReleaseKeyboardFocus();
+        // UpdateSelectedChannel(box);
 
         if (string.IsNullOrWhiteSpace(text))
+        {
+            box.ChatInput.Input.Clear();
+            box.ChatInput.Input.ReleaseKeyboardFocus();
+            UpdateSelectedChannel(box);
             return;
+        }
 
         (var prefixChannel, text, var _, var _) = SplitInputContents(text); // Goobstation - Starlight collective mind port
 
         // Check if message is longer than the character limit
-        if (text.Length > MaxMessageLength)
+        // In-character channels and LOOC take the longer in-character limit (WOLFGATE(ChatLimits)).
+        var limit = WGChatLimits.MaxFor(_config, prefixChannel != ChatSelectChannel.None ? prefixChannel : channel);
+        if (text.Length > limit)
         {
             var locWarning = Loc.GetString("chat-manager-max-message-length",
-                ("maxMessageLength", MaxMessageLength));
+                ("maxMessageLength", limit));
             box.AddLine(locWarning, Color.Orange);
+            box.ChatInput.WgFlashRefused(); // WOLFGATE(ChatInput): a message that isn't sent flashes the box
             return;
         }
+
+        if (WgHoldSend(box, prefixChannel != ChatSelectChannel.None ? prefixChannel : channel, text)) // WOLFGATE(ChatInput): a Subtle goes to the composer, an unusable channel keeps the text
+            return;
+
+        box.ChatInput.Input.Clear();
+        box.ChatInput.Input.ReleaseKeyboardFocus();
+        UpdateSelectedChannel(box);
+        // WOLFGATE END
 
         if (prefixChannel != ChatSelectChannel.None)
             channel = prefixChannel;
         else if (channel == ChatSelectChannel.Radio)
         {
             // radio must have prefix as it goes through the say command.
-            text = $";{text}";
+            text = box.ChatInput.ChannelSelector.WgRadioPrefix() + text; // WOLFGATE(ChatInput): the radio channel picked under Radio, else ";"
         }
 
+        text = WgFoldNewlines(prefixChannel == 0 ? channel : prefixChannel, text); // WOLFGATE(ChatInput): new lines only where a message may span them
         _manager.SendMessage(text, prefixChannel == 0 ? channel : prefixChannel);
     }
 
@@ -876,8 +902,10 @@ public sealed partial class ChatUIController : UIController
 
     public void ProcessChatMessage(ChatMessage msg, bool speechBubble = true)
     {
-        if (_ent.EntitySysManager.TryGetEntitySystem<Content.Client._WF.Ghost.GhostOrbitSystem>(out var ghostOrbit)) // WOLFGATE(Ghost)
+        if (_ent.EntitySysManager.TryGetEntitySystem<Content.Client._WG.Ghost.GhostOrbitSystem>(out var ghostOrbit)) // WOLFGATE(Ghost)
             ghostOrbit.AddChatLink(msg); // WOLFGATE(Ghost): orbit link for ghosts
+        if (_ent.EntitySysManager.TryGetEntitySystem<Content.Client._WG.Administration.AdminFollow.AdminFollowLinkSystem>(out var adminFollow)) // WOLFGATE(Administration)
+            adminFollow.AddChatLink(msg); // WOLFGATE(Administration): follow link on admin alerts about an entity
 
         // color the name unless it's something like "the old man"
         if ((msg.Channel == ChatChannel.Local || msg.Channel == ChatChannel.Whisper) && _chatNameColorsEnabled)
@@ -886,6 +914,11 @@ public sealed partial class ChatUIController : UIController
             if (grammar != null && grammar.ProperNoun == true)
                 msg.WrappedMessage = SharedChatSystem.InjectTagInsideTag(msg, "Name", "color", GetNameColor(SharedChatSystem.GetStringInsideTag(msg, "Name")));
         }
+
+        // WOLFGATE(WolfChem) START: chat seen through the local player's high, before tags split the message text
+        if (_ent.EntitySysManager.TryGetEntitySystem<Content.Client._WG.WolfChem.Narcotics.WGDrugChatSystem>(out var drugChat))
+            drugChat.Distort(msg);
+        // WOLFGATE END
 
         // Color any codewords for minds that have roles that use them
         if (_player.LocalUser != null && _mindSystem != null && _roleCodewordSystem != null)
@@ -900,15 +933,21 @@ public sealed partial class ChatUIController : UIController
             }
         }
 
-        foreach (var highlight in _highlights)
-        {
-            msg.WrappedMessage = SharedChatSystem.InjectTagAroundString(msg, highlight, "color", _highlightsColor);
-        }
+        var wgBeforeHighlights = msg.WrappedMessage; // WOLFGATE(Notifications): tells whether a highlight matched
+        // WOLFGATE(ChatFilters) START: the chat filters colour the words, in place of the highlight keywords
+        // foreach (var highlight in _highlights)
+        // {
+        //     msg.WrappedMessage = SharedChatSystem.InjectTagAroundString(msg, highlight, "color", _highlightsColor);
+        // }
+        WgApplyFilters(msg);
+        // WOLFGATE END
+        WgOnHighlights(msg, wgBeforeHighlights); // WOLFGATE(Notifications): sound and window flash on a highlight
 
         // Log all incoming chat to repopulate when filter is un-toggled
         if (!msg.HideChat)
         {
             History.Add((_timing.CurTick, msg));
+            WgTrimHistory(); // WOLFGATE(ChatLimits): keep the history to its cap
             MessageAdded?.Invoke(msg);
 
             if (!msg.Read)

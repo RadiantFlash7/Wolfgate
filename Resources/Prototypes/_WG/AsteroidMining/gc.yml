@@ -1,0 +1,10 @@
+# Asteroid rocks unload far more grids than the shared debris queue holds; its overflow deletes them all in one tick.
+- type: gcQueue
+  id: WGAsteroids
+  depth: 3000
+  minDepthToProcess: 25
+  # 2 ms a tick per 100 rocks waiting, so a field unloads over a few seconds.
+  timeDeletePerObject: 0.02
+  # Rocks wait five minutes before deletion, so a chunk a ship comes back to keeps its field instead of respawning it.
+  # At a minute, traffic past a busy station unloaded and respawned up to 17,000 rocks an hour.
+  minAge: 300

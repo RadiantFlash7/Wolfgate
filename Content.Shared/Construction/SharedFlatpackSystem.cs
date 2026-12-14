@@ -62,6 +62,8 @@ public abstract partial class SharedFlatpackSystem : EntitySystem
     private void OnFlatpackInteractUsing(Entity<FlatpackComponent> ent, ref InteractUsingEvent args)
     {
         var (uid, comp) = ent;
+        if (args.Handled) // WOLFGATE(Billiards): a multi-tile footprint check may have refused the unpack
+            return; // WOLFGATE(Billiards)
         if (!_tool.HasQuality(args.Used, comp.QualityNeeded) || _container.IsEntityInContainer(ent))
             return;
 
@@ -104,7 +106,7 @@ public abstract partial class SharedFlatpackSystem : EntitySystem
             _adminLogger.Add(LogType.Construction,
                 LogImpact.Low,
                 $"{ToPrettyString(args.User):player} unpacked {ToPrettyString(spawn):entity} at {xform.Coordinates} from {ToPrettyString(uid):entity}");
-            var unpacked = new Content.Shared._WF.Drydock.WFFlatpackUnpackedEvent(spawn); // WOLFGATE(Drydock): salvaged hardware unpacks damaged
+            var unpacked = new Content.Shared._WG.Drydock.WGFlatpackUnpackedEvent(spawn); // WOLFGATE(Drydock): salvaged hardware unpacks damaged
             RaiseLocalEvent(uid, ref unpacked); // WOLFGATE(Drydock)
             QueueDel(uid);
         }

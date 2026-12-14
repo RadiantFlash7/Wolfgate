@@ -1,3 +1,10 @@
+// WOLFGATE: restore the licence header removed by Kill Spdx
+// SPDX-FileCopyrightText: 2025 GoobBot <uristmchands@proton.me>
+// SPDX-FileCopyrightText: 2025 deltanedas <39013340+deltanedas@users.noreply.github.com>
+// SPDX-FileCopyrightText: 2025 deltanedas <@deltanedas:kde.org>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 using Content.Shared._Goobstation.Factory.Slots;
 using Content.Shared.Prototypes;
 using Robust.Shared.Physics.Components;
@@ -73,7 +80,13 @@ public sealed partial class AutomationSystem : EntitySystem
     {
         // force collision events so machines can react to objects getting unanchored
         // should get reset after a tick due to collision wake
-        if (!args.Anchored)
+        // WOLFGATE(EngineCompat) START: a detach to nullspace (leaving a client's view) isn't an unanchor; waking made open doors solid
+        // WakeBody turns collision on. On the client an open door that left view kept it, and since v297 re-entry
+        // re-applies only components the server changed, so the door stayed solid until relog.
+        if (args.Detaching)
+            return;
+        // WOLFGATE END
+        if (!args.Anchored && !EntityManager.System<Content.Shared._WG.EngineCompat.SharedWGReanchorSystem>().IsReanchoring(ent)) // WOLFGATE(EngineCompat): don't wake every body a grid split re-anchors
             _physics.WakeBody(ent);
     }
 

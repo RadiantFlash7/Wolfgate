@@ -1,5 +1,8 @@
 using Content.Server._Mono.FireControl;
 using Content.Server._Mono.Projectiles.TargetSeeking;
+using Content.Server._WG.BoardingAction; // WOLFGATE(BoardingAction)
+using Content.Server._WG.ShipMissiles; // WOLFGATE(ShipMissiles)
+using Content.Shared._WG.Performance; // WOLFGATE(Performance)
 using Content.Shared.Weapons.Hitscan.Components;
 using Content.Shared.Weapons.Ranged.Components;
 using Content.Shared.Weapons.Ranged.Systems;
@@ -8,18 +11,24 @@ using Robust.Shared.Map.Components;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Systems;
 using Robust.Shared.Spawners;
+using Robust.Shared.Timing; // WOLFGATE(Performance)
 using System.Numerics;
 
 namespace Content.Server._Mono.NPC.HTN;
 
 public sealed partial class ShipTargetingSystem : EntitySystem
 {
+    // WOLFGATE(Performance): how often a ship's guns are aimed; a shot attempt lasts 0.2 s, so they keep firing between
+    public const int WGAimPeriod = 2;
+    [Dependency] private IGameTiming _wgTiming = default!;
+
     [Dependency] private EntityLookupSystem _lookup = default!;
     [Dependency] private FireControlSystem _cannon = default!;
     [Dependency] private SharedGunSystem _gun = default!;
     [Dependency] private SharedPhysicsSystem _physics = default!;
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private TargetSeekingSystem _seeking = default!;
+    [Dependency] private WGHackHarpoonSystem _wgHack = default!; // WOLFGATE(BoardingAction)
 
     [Dependency] private EntityQuery<GunComponent> _gunQuery;
     [Dependency] private EntityQuery<PhysicsComponent> _physQuery;
@@ -41,10 +50,15 @@ public sealed partial class ShipTargetingSystem : EntitySystem
 
     public override void Update(float frameTime)
     {
+        frameTime *= WGAimPeriod; // WOLFGATE(Performance): each turn covers the whole period
         var query = EntityQueryEnumerator<ShipTargetingComponent>();
 
         while (query.MoveNext(out var uid, out var comp))
         {
+            // WOLFGATE(Performance): each ship aims on its own tick of the period
+            if (!WGTickSpread.Due(uid, _wgTiming.CurTick, WGAimPeriod))
+                continue;
+
             var pilotXform = Transform(uid);
 
             var shipUid = pilotXform.GridUid;
@@ -60,6 +74,10 @@ public sealed partial class ShipTargetingSystem : EntitySystem
                 continue;
 
             var targetGrid = Transform(targetUid).GridUid;
+
+            // WOLFGATE(BoardingAction): an NPC's guns go silent on a ship it is locked out of.
+            if (targetGrid is { } wgTarget && _wgHack.IsLockedOut(shipUid, wgTarget))
+                continue;
 
             var shipXform = Transform(shipUid.Value);
 
@@ -139,10 +157,22 @@ public sealed partial class ShipTargetingSystem : EntitySystem
 
                     var bulletProto = _gun.GetBulletPrototype(proto);
                     var projVel = gun.ProjectileSpeedModified;
+                    // WOLFGATE(ShipMissiles) START: a flown missile's carrier has zero thrust, so lead it on its motor instead
+                    // if (bulletProto.TryGetComponent<TargetSeekingComponent>(out var seeking, Factory))
+                    // {
+                    //     hitTime = _seeking.CalculateAdvancedTrackingTime(gunToDestVec, leadBy, seeking.Acceleration);
+                    // }
+                    var wgSeekerAccel = 0f;
                     if (bulletProto.TryGetComponent<TargetSeekingComponent>(out var seeking, Factory))
+                        wgSeekerAccel = seeking.Acceleration;
+                    if (bulletProto.TryGetComponent<WGMissileFlightComponent>(out var wgFlight, Factory))
+                        wgSeekerAccel = wgFlight.BoostAccel;
+
+                    if (wgSeekerAccel > 0f)
                     {
-                        hitTime = _seeking.CalculateAdvancedTrackingTime(gunToDestVec, leadBy, seeking.Acceleration);
+                        hitTime = _seeking.CalculateAdvancedTrackingTime(gunToDestVec, leadBy, wgSeekerAccel);
                     }
+                    // WOLFGATE END
                     else
                     {
                         var normVel = gunToDestDir * Vector2.Dot(leadBy, gunToDestDir);
@@ -167,6 +197,11 @@ public sealed partial class ShipTargetingSystem : EntitySystem
             }
 
             var targetMapPos = destMapPos.Offset(leadBy * hitTime);
+
+            // WOLFGATE(Drones) START: a drone holds fire while its carrier or a friendly ship is in the line
+            if (WGDroneHoldsFire(user, uid, targetMapPos))
+                continue;
+            // WOLFGATE END
 
             _cannon.AttemptFire(uid, user ?? uid, _transform.ToCoordinates(targetMapPos), noServer: true); // WOLFGATE(NpcCrew): attribute crew bursts without changing the muzzle.
         }

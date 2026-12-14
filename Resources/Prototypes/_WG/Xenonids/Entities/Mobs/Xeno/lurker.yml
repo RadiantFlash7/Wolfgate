@@ -1,0 +1,209 @@
+- type: entity
+  abstract: true
+  parent:
+  - CMXenoDeveloped
+  - CMXenoFlammable
+  - RMCXenoSpeechSounds
+  # WOLFGATE: cut parent RMCXenoCommendationReceiver
+  - RMCXenoMobCollision
+  - RMCXenoVentCrawler
+  id: RMCXenoLurkerBase
+  name: Lurker
+  description: A beefy, fast alien with sharp claws.
+  components:
+  - type: Sprite
+    sprite: _WG/Xenonids/Mobs/Xenonids/Lurker/lurker.rsi
+  - type: MobState
+    allowedStates:
+    - Alive
+    - Critical
+    - Dead
+  - type: Tag
+    tags:
+    - DoorBumpOpener
+    # WOLFGATE: cut RMCSynthGrabbable (synths)
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      240: Critical
+      315: Dead
+  - type: Xeno
+    role: CMXenoLurker
+    actionIds:
+    - ActionXenoRest
+    - ActionXenoRegurgitate
+    - ActionXenoWatch
+    - ActionXenoTailStab
+    - ActionXenoPounce
+    - ActionXenoTurnInvisible
+    - ActionXenoCripplingStrike
+    - ActionXenoDevolve
+    tier: 2
+    hudOffset: -0.15,0.05
+    unlockAt: 540 # 9 minutes
+  - type: XenoRegen
+    restHealMultiplier:  1.5
+  - type: XenoLight
+  - type: XenoDevolve
+    devolvesTo:
+    - CMXenoRunner
+  - type: XenoDevour
+  - type: XenoPlasma
+    plasma: 400
+    maxPlasma: 400
+    plasmaRegenOnWeeds: 4.5
+  - type: CMArmor
+    explosionArmor: 20
+  - type: XenoEvolution
+    max: 500
+    evolvesTo:
+    - CMXenoRavager
+  - type: XenoMeleeSlow
+    requiresKnockDown: true
+    higherOnXenos: true
+  - type: XenoClaws
+    clawType: Sharp
+  - type: MeleeWeapon
+    armorPenetration: 0.15 # Wolfmed: higher castes' claws get through part of the armour
+    attackRate: 0.75
+    damage:
+      types:
+        Slash: 28
+        Piercing: 7
+  - type: Tackle
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 2.7
+    baseSprintSpeed: 5
+  - type: SlowOnPull
+    slowdowns:
+    - multiplier: 0.53
+      whitelist:
+        components:
+        - HumanoidAppearance
+    - multiplier: 0.59
+      whitelist:
+        components:
+        - XenoLight
+    - multiplier: 0.375
+      whitelist:
+        components:
+        - XenoHeavy
+  - type: RMCXenoDamageVisuals
+    prefix: lurker
+  # WOLFGATE: cut TacticalMapIcon (tactical map)
+  # WOLFGATE: cut IntelRecoverCorpseObjectiveOnDeath (intel)
+  - type: FixedIdentity
+    name: cm-job-name-xeno-lurker
+  # WOLFGATE: cut RMCSurgeryXenoHeart (RMC medical)
+
+- type: entity
+  parent:
+  - CMXenoTail
+  - RMCXenoLurkerBase
+  id: CMXenoLurker
+  suffix: Base
+  components:
+  - type: GuideHelp
+    guides:
+    - RMCGuideRoleLurker
+  - type: XenoLeap
+    plasmaCost: 20
+    delay: 0
+    moveDelayTime: 1.5
+    knockdownTime: 5
+    leapSound: /Audio/_WG/Xenonids/Xeno/alien_pounce.ogg
+    knockdownRequiresInvisibility: true
+    unrootOnMelee: true
+  - type: XenoTurnInvisible
+  - type: XenoCripplingStrike
+    removeOnHit: true
+    preventTackle: true
+    resetMeleeCooldown: true
+  - type: XenoTailStab
+    tailDamage:
+      types:
+        Piercing: 42
+  - type: XenoEvolution
+    strains:
+    - RMCXenoLurkerVampire
+  - type: VentCrawler
+    ventCrawlIcon: lurker
+  # WOLFGATE: cut RMCActionOrder
+
+- type: entity
+  parent: RMCXenoLurkerBase
+  id: RMCXenoLurkerVampire
+  suffix: Vampire
+  components:
+  - type: GuideHelp
+    guides:
+    - RMCGuideRoleVampire
+  - type: Sprite
+    sprite: _WG/Xenonids/Mobs/Xenonids/Lurker/vampire_lurker.rsi
+  - type: Xeno
+    role: CMXenoLurker
+    actionIds:
+    - ActionXenoRest
+    - ActionXenoRegurgitate
+    - ActionXenoWatch
+    - ActionXenoRush
+    - ActionXenoFlurry
+    - ActionXenoTailJab
+    - ActionXenoHeadbite
+    - ActionXenoDevolve
+  - type: MobThresholds
+    thresholds:
+      0: Alive
+      210: Critical
+      285: Dead
+  - type: XenoLeap
+    delay: 0
+    range: 4
+    moveDelayTime: 0
+    knockdownTime: 0
+    leapSound: /Audio/Weapons/Xeno/alien_claw_flesh3.ogg
+    hitEffect: RMCEffectExtraSlash
+    targetJitterTime: 1
+    targetCameraShakeStrength: 1
+    damage:
+      types:
+        Slash: 40
+  - type: XenoTailJab
+    attackEffect: RMCEffectTailHit
+    damage:
+      types:
+        Piercing: 50
+  - type: XenoFlurry
+    damage:
+      types:
+        Slash: 35
+  - type: XenoHeadbite
+    damage:
+      types:
+        Piercing: 60
+  - type: MeleeWeapon
+    attackRate: 0.93
+    damage:
+      types:
+        Slash: 24
+        Piercing: 6
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 3
+    baseSprintSpeed: 6
+  - type: XenoStrain
+    name: rmc-xeno-vampire-name
+    description: rmc-xeno-vampire-description
+    popup: rmc-xeno-vampire-popup
+  - type: XenoDestrain
+    destrainTo: CMXenoLurker
+  - type: CMArmor
+    xenoArmor: 10
+    explosionArmor: 20
+  - type: XenoPlasma
+    plasma: 0
+    maxPlasma: 0
+    plasmaRegenOnWeeds: 0
+  - type: XenoHidden
+  - type: VentCrawler
+    ventCrawlIcon: vampire
+  # WOLFGATE: cut RMCActionOrder

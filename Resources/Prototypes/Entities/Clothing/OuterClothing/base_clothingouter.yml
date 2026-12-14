@@ -138,7 +138,7 @@
   name: base hardsuit
   components:
   # WOLFGATE(SuitTank) START: 2x2 storage for air tanks that feed internals
-  - type: WFSuitTankStorage
+  - type: WGSuitTankStorage
   - type: Storage
     grid:
     - 0,0,1,1
@@ -161,7 +161,7 @@
     sprintModifier: 0.6
   - type: HeldSpeedModifier
   - type: Item
-    size: Ginormous
+    size: Huge # WOLFGATE(SafetyDepositBox): was Ginormous; a hardsuit fits a medium or large deposit box
   - type: Armor
     modifiers:
       coefficients:
@@ -223,7 +223,7 @@
   name: base EVA Suit
   components:
   # WOLFGATE(SuitTank) START: 2x2 storage for air tanks that feed internals
-  - type: WFSuitTankStorage
+  - type: WGSuitTankStorage
   - type: Storage
     grid:
     - 0,0,1,1

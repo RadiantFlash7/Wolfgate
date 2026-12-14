@@ -12,6 +12,8 @@ namespace Content.Server._Mono.FireControl;
 public sealed partial class FireControlSystem
 {
     [Dependency] private TargetGuidedSystem _targetGuided = null!;
+    [Dependency] private Content.Server._WG.BoardingAction.WGHackHarpoonSystem _wgHack = default!; // WOLFGATE(BoardingAction)
+    [Dependency] private Content.Server._WG.LockOn.WGLockOnSystem _wgLockOn = default!; // WOLFGATE(LockOn)
 
     /// <summary>
     /// List of active guided missiles that need cursor position updates
@@ -39,8 +41,19 @@ public sealed partial class FireControlSystem
     /// </summary>
     private void OnConsoleFireEvent(EntityUid uid, FireControlConsoleComponent component, FireControlConsoleFireEvent args)
     {
-        // Store the current mouse position for this console
-        _consoleMousePositions[uid] = GetCoordinates(args.Coordinates);
+        // WOLFGATE(LockOn) START: a missile fired under the ship's lock tracks that target, not the cursor.
+        var consoleGrid = Transform(uid).GridUid;
+        if (consoleGrid is { } grid &&
+            _wgLockOn.GetTarget(grid) is { } targetUid &&
+            TryComp<TransformComponent>(targetUid, out var targetXform))
+        {
+            _consoleMousePositions[uid] = targetXform.Coordinates;
+        }
+        else
+        {
+            _consoleMousePositions[uid] = GetCoordinates(args.Coordinates);
+        }
+        // WOLFGATE END
     }
 
     /// <summary>
@@ -57,6 +70,9 @@ public sealed partial class FireControlSystem
         {
             shooter = projectileComp.Shooter;
         }
+
+        // WOLFGATE(LockOn): a missile fired under the ship's lock seeks that target.
+        _wgLockOn.Apply(uid, args);
 
         // We need to get the target coordinates from the gun component
         var targetCoords = component.ShootCoordinates;
@@ -87,6 +103,17 @@ public sealed partial class FireControlSystem
             }
         }
 
+        // WOLFGATE(ShipMissiles) START: tell a soft-launched missile where the console aimed, before its seeker locks
+        foreach (var projectileUid in args.FiredProjectiles)
+        {
+            if (TryComp<Content.Server._WG.ShipMissiles.WGMissileFlightComponent>(projectileUid, out var wgMissile) &&
+                !_wgHack.RefusesGuidance(projectileUid, targetCoords.Value))
+            {
+                wgMissile.Designated = _xform.ToMapCoordinates(targetCoords.Value);
+            }
+        }
+        // WOLFGATE END
+
         foreach (var projectileUid in args.FiredProjectiles)
         {
             if (!TryComp<TargetGuidedComponent>(projectileUid, out var guidedComp))
@@ -104,6 +131,8 @@ public sealed partial class FireControlSystem
 
             // Set up initial target for guided missile
             guidedComp.TargetPosition = targetCoords.Value;
+            if (_wgHack.RefusesGuidance(projectileUid, targetCoords.Value)) // WOLFGATE(BoardingAction): a locked-down ship can't launch a missile at the hacker.
+                guidedComp.TargetPosition = null;
 
             // Add to our tracking list for cursor position updates
             _activeMissiles.Add(projectileUid);
@@ -119,7 +148,7 @@ public sealed partial class FireControlSystem
     /// <summary>
     /// Cleanup guided missiles when they're destroyed
     /// </summary>
-    private void OnGuidedMissileShutdown(EntityUid uid, TargetGuidedComponent component, ComponentShutdown args)
+    private void OnGuidedMissileShutdown(EntityUid uid, TargetGuidedComponent component, ref ComponentShutdown args) // WOLFGATE(EngineCompat): engine v297 raises ComponentShutdown by-ref
     {
         _activeMissiles.Remove(uid);
     }
@@ -144,7 +173,7 @@ public sealed partial class FireControlSystem
             // Don't update position if the missile's ship is in FTL
             if (TryComp<ProjectileComponent>(missile, out var projectileComp) &&
                 projectileComp.Shooter.HasValue &&
-                Transform(projectileComp.Shooter.Value).GridUid is { } shipGrid &&
+                TryComp(projectileComp.Shooter.Value, out TransformComponent? shooterXform) && shooterXform.GridUid is { } shipGrid && // WOLFGATE(LiveFixes): a deleted shooter threw every tick; was Transform(shooter)
                 TryComp<FTLComponent>(shipGrid, out _))
             {
                 continue;
@@ -184,7 +213,7 @@ public sealed partial class FireControlSystem
             // Don't update position if the missile's ship is in FTL
             if (TryComp<ProjectileComponent>(missileUid, out var projectileComp) &&
                 projectileComp.Shooter.HasValue &&
-                Transform(projectileComp.Shooter.Value).GridUid is { } shipGrid &&
+                TryComp(projectileComp.Shooter.Value, out TransformComponent? shooterXform) && shooterXform.GridUid is { } shipGrid && // WOLFGATE(LiveFixes): a deleted shooter threw every tick; was Transform(shooter)
                 TryComp<FTLComponent>(shipGrid, out _))
             {
                 continue;
@@ -196,6 +225,7 @@ public sealed partial class FireControlSystem
 
         // Clean up any console positions for consoles that no longer exist or have no active missiles
         CleanupConsolePositions();
+        WGFlushFireUi(); // WOLFGATE(Performance): send console states the fire-message throttle held back
     }
 
     /// <summary>

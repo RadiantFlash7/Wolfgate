@@ -20,6 +20,7 @@ using Content.Shared.Construction.EntitySystems;
 using Content.Shared.Database;
 using Content.Shared.DeviceLinking.Events;
 using Content.Shared.Destructible;
+using Content.Shared.Emag.Components; // WOLFGATE: microwaves leave emags in hand
 using Content.Shared.FixedPoint;
 using Content.Shared.Interaction;
 using Content.Shared.Interaction.Events;
@@ -414,6 +415,9 @@ namespace Content.Server.Kitchen.EntitySystems
         {
             if (args.Handled)
                 return;
+            // WOLFGATE: an emag is used on a machine, so it stays in hand instead of going in with the food
+            if (HasComp<EmagComponent>(args.Used))
+                return;
             if (!(TryComp<ApcPowerReceiverComponent>(ent, out var apc) && apc.Powered))
             {
                 _popupSystem.PopupEntity(Loc.GetString("microwave-component-interact-using-no-power"), ent, args.User);
@@ -474,6 +478,7 @@ namespace Content.Server.Kitchen.EntitySystems
 
         private void OnAnchorChanged(EntityUid uid, MicrowaveComponent component, ref AnchorStateChangedEvent args)
         {
+            if (EntityManager.System<Content.Shared._WG.EngineCompat.SharedWGReanchorSystem>().IsReanchoring(uid)) return; // WOLFGATE(EngineCompat): ignore a grid split's re-anchor, as before engine v292
             if (!args.Anchored)
                 _container.EmptyContainer(component.Storage);
         }

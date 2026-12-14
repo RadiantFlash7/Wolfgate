@@ -1,0 +1,150 @@
+# Hourly wages of station roles. The ID is the job's ID. Jobs left out earn nothing: free agents with no assigned
+# work (Contractor, TsfCivilian, WGAsfColonist, Fugitive, Godfather) and borgs, which have no bank.
+# Wages are paid in full and draw on no sector account (a role may still name one with `account`, and a short account
+# then pays everyone on it a share); the sector accounts are left to their leaders.
+
+# Caelestinus.
+- type: wgStationSalary
+  id: StationRepresentative
+  wage: 16000
+
+- type: wgStationSalary
+  id: SecurityGuard
+  wage: 12000
+
+- type: wgStationSalary
+  id: CCServiceWorker
+  wage: 10000
+
+- type: wgStationSalary
+  id: NFJanitor
+  wage: 9000
+
+# Caelestinus medical.
+- type: wgStationSalary
+  id: DirectorOfCare
+  wage: 16000
+
+- type: wgStationSalary
+  id: MdMedic
+  wage: 12000
+
+# TSF.
+- type: wgStationSalary
+  id: Sheriff
+  wage: 20000
+
+- type: wgStationSalary
+  id: Bailiff
+  wage: 16000
+
+- type: wgStationSalary
+  id: TsfMarsoc
+  wage: 14000
+
+- type: wgStationSalary
+  id: SeniorOfficer
+  wage: 14000
+
+- type: wgStationSalary
+  id: Brigmedic
+  wage: 14000
+
+- type: wgStationSalary
+  id: TsfEngineer
+  wage: 12000
+
+- type: wgStationSalary
+  id: Deputy
+  wage: 10000
+
+- type: wgStationSalary
+  id: TsfInfantry
+  wage: 10000
+
+# PDV.
+- type: wgStationSalary
+  id: PirateCaptain
+  wage: 20000
+
+- type: wgStationSalary
+  id: PDVTarkhan
+  wage: 16000
+
+- type: wgStationSalary
+  id: PirateFirstMate
+  wage: 16000
+
+- type: wgStationSalary
+  id: PDVDenasvar
+  wage: 14000
+
+- type: wgStationSalary
+  id: WGPdvJarrah
+  wage: 12000
+
+- type: wgStationSalary
+  id: WGPdvArtificer
+  wage: 12000
+
+- type: wgStationSalary
+  id: Pirate
+  wage: 10000
+
+- type: wgStationSalary
+  id: PdvInfantry
+  wage: 10000
+
+# Mieyo. Not doubled.
+- type: wgStationSalary
+  id: MMCLiason
+  wage: 8000
+
+- type: wgStationSalary
+  id: MMCSecurity
+  wage: 6000
+
+- type: wgStationSalary
+  id: MMCEmployee
+  wage: 4000
+
+# USSP, the Viper Group, the ASF and Crocus.
+- type: wgStationSalary
+  id: USSPCommissar
+  wage: 20000
+
+- type: wgStationSalary
+  id: USSPSergeant
+  wage: 14000
+
+- type: wgStationSalary
+  id: USSPRifleman
+  wage: 10000
+
+- type: wgStationSalary
+  id: VGCommander
+  wage: 20000
+
+- type: wgStationSalary
+  id: VGLieutenant
+  wage: 14000
+
+- type: wgStationSalary
+  id: VGInfanteer
+  wage: 10000
+
+- type: wgStationSalary
+  id: WGAsfEnvoy
+  wage: 16000
+
+- type: wgStationSalary
+  id: WGAsfEnforcer
+  wage: 12000
+
+- type: wgStationSalary
+  id: WGAsfFieldResearcher
+  wage: 12000
+
+- type: wgStationSalary
+  id: CrocusDockworker
+  wage: 8000

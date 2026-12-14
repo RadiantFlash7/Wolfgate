@@ -27,7 +27,7 @@ using Robust.Shared.Network;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Timing;
 using Content.Shared.Body.Organ;
-using Content.Shared._WF.Genitals; // WOLFGATE(Genitals)
+using Content.Shared._WG.Genitals; // WOLFGATE(Genitals)
 
 namespace Content.Shared._Shitmed.Medical.Surgery;
 
@@ -274,6 +274,14 @@ public abstract partial class SharedSurgerySystem : EntitySystem
 
         // WOLFGATE(Wolfmed) START: HOOK 25 - P4-D18 untreated amputation consequence
         if (WolfmedStumpBlocksAttachment(args.Part))
+        {
+            args.Cancelled = true;
+            return;
+        }
+        // WOLFGATE END
+
+        // WOLFGATE(BodyRig) START: a custom body's part takes only the limbs it lost
+        if (WgHasNoPlaceFor(args.Body, args.Part, ent.Comp))
         {
             args.Cancelled = true;
             return;

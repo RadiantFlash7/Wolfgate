@@ -18,7 +18,7 @@ public sealed partial class NPCCombatSystem
         SubscribeLocalEvent<NPCMeleeCombatComponent, ComponentShutdown>(OnMeleeShutdown);
     }
 
-    private void OnMeleeShutdown(EntityUid uid, NPCMeleeCombatComponent component, ComponentShutdown args)
+    private void OnMeleeShutdown(EntityUid uid, NPCMeleeCombatComponent component, ref ComponentShutdown args) // WOLFGATE(EngineCompat): engine v297 raises ComponentShutdown by-ref
     {
         if (TryComp<CombatModeComponent>(uid, out var combatMode))
         {
@@ -95,7 +95,7 @@ public sealed partial class NPCCombatSystem
         // TODO: When I get parallel operators move this as NPC combat shouldn't be handling this.
         _steering.Register(uid, new EntityCoordinates(component.Target, Vector2.Zero), steering);
 
-        if (distance > weapon.Range)
+        if (distance > weapon.Range && !WgHullInReach(uid, component.Target, weapon.Range)) // WOLFGATE(Vehicles): a vehicle is in reach once its hull is.
         {
             component.Status = CombatStatus.TargetOutOfRange;
             return;
